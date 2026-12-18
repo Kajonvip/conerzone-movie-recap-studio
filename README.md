@@ -1,19 +1,15 @@
 # ConerZone Movie Recap Studio
 
-Native Android movie recap app built with Kotlin and Jetpack Compose.
+Native Android app built with Kotlin and Jetpack Compose.
 
-## Foundation build
-- Dark ConerZone studio interface
-- Home, Projects and Settings navigation
-- Android document picker for local video import
-- Imported movie copied into app-private storage
+## Current implementation
+- Import videos with Android's document picker and copy them into app-private storage.
+- Preview videos using AndroidX Media3 ExoPlayer.
+- Persist project history locally using SharedPreferences.
+- Extract AAC audio tracks into M4A files using Android MediaExtractor and MediaMuxer.
 
-## Planned stages
-1. Video and audio extraction
-2. Timestamped speech-to-text
-3. Gemini Burmese recap generation
-4. Burmese text-to-speech
-5. Subtitle editing and synchronization
-6. On-device MP4 rendering and export
+## Current audio limitation
+Only AAC audio tracks (audio/mp4a-latm) are supported by this first extraction implementation. Other codecs show an unsupported-format message. AI transcription, Gemini recap generation, Burmese TTS, subtitles, and final MP4 rendering are not implemented yet.
 
-AI and media-processing stages are not implemented in this foundation build yet.
+## Build
+GitHub Actions builds the debug APK using Java 17 and Gradle 8.11.1.

@@ -1,35 +1,60 @@
 package com.kajon.conerzone
 
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Background = Color(0xFF0B0D12)
 private val Surface = Color(0xFF151923)
 private val Accent = Color(0xFF8B7CFF)
 private val Muted = Color(0xFF9299AA)
+
+data class MovieProject(
+    val id: String,
+    val name: String,
+    val videoPath: String,
+    val audioPath: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,133 +62,226 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Background,
                 surface = Surface, onBackground = Color.White, onSurface = Color.White)) {
-                ConerZoneApp(onImport = { uri -> copyMovie(uri) })
+                ConerZoneApp(ProjectStore(this), ::copyMovie)
             }
         }
     }
 
-    private fun copyMovie(uri: Uri): String {
-        val name = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+    private fun copyMovie(uri: Uri): MovieProject {
+        val displayName = contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
-        } ?: ("movie_" + System.currentTimeMillis() + ".video")
+        } ?: "movie_${System.currentTimeMillis()}.mp4"
         val folder = File(filesDir, "movies").apply { mkdirs() }
-        val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val destination = File(folder, System.currentTimeMillis().toString() + "_" + safeName)
+        val safeName = displayName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val destination = File(folder, "${System.currentTimeMillis()}_$safeName")
         contentResolver.openInputStream(uri)?.use { input ->
             destination.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("Unable to open selected video")
-        return destination.name
+        } ?: error("ရွေးထားတဲ့ Video ဖိုင်ကို ဖတ်လို့မရပါ။")
+        return MovieProject(destination.name + destination.lastModified(), displayName, destination.absolutePath)
     }
 }
 
 @Composable
-private fun ConerZoneApp(onImport: (Uri) -> String) {
+private fun ConerZoneApp(store: ProjectStore, importMovie: (Uri) -> MovieProject) {
+    val scope = rememberCoroutineScope()
+    val projects = remember { mutableStateListOf<MovieProject>() }
     var selectedTab by remember { mutableStateOf("Home") }
-    var importedName by remember { mutableStateOf<String?>(null) }
+    var selectedProject by remember { mutableStateOf<MovieProject?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
+    LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
+
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) try {
-            importedName = onImport(uri)
-            message = "Video imported successfully"
-        } catch (error: Exception) {
-            message = error.message ?: "Could not import this video"
+        if (uri != null && !busy) scope.launch {
+            busy = true
+            try {
+                val project = withContext(Dispatchers.IO) { importMovie(uri) }
+                withContext(Dispatchers.IO) { store.save(project) }
+                projects.removeAll { it.id == project.id }
+                projects.add(0, project)
+                selectedProject = project
+                message = "Video ကို Project ထဲ သိမ်းပြီးပါပြီ။"
+            } catch (e: Exception) {
+                message = e.message ?: "Video Import မအောင်မြင်ပါ။"
+            } finally { busy = false }
         }
     }
-    LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
     Scaffold(containerColor = Background, snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = Surface, contentColor = Color.White) {
+            NavigationBar(containerColor = Surface) {
                 listOf(Triple("Home", Icons.Default.Home, "Home"),
                     Triple("Projects", Icons.Default.Collections, "Projects"),
                     Triple("Settings", Icons.Default.Settings, "Settings")).forEach { (label, icon, tab) ->
-                    NavigationBarItem(selected = selectedTab == tab, onClick = { selectedTab = tab },
-                        icon = { Icon(icon, contentDescription = label) }, label = { Text(label) },
+                    NavigationBarItem(selected = selectedTab == tab && selectedProject == null,
+                        onClick = { selectedTab = tab; selectedProject = null },
+                        icon = { Icon(icon, label) }, label = { Text(label) },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = Accent,
                             selectedTextColor = Accent, indicatorColor = Accent.copy(alpha = .15f),
                             unselectedIconColor = Muted, unselectedTextColor = Muted))
                 }
             }
         }) { padding ->
-        when (selectedTab) {
+        val current = selectedProject
+        if (current != null) {
+            ProjectDetailScreen(current, Modifier.padding(padding), busy, { selectedProject = null }) {
+                if (!busy) scope.launch {
+                    busy = true
+                    try {
+                        val audio = withContext(Dispatchers.IO) { extractAacAudio(current.videoPath) }
+                        val updated = current.copy(audioPath = audio)
+                        withContext(Dispatchers.IO) { store.save(updated) }
+                        val index = projects.indexOfFirst { it.id == updated.id }
+                        if (index >= 0) projects[index] = updated
+                        selectedProject = updated
+                        message = "Audio ကို M4A ဖိုင်အဖြစ် ထုတ်ယူပြီးပါပြီ။"
+                    } catch (e: Exception) {
+                        message = e.message ?: "Audio ထုတ်ယူမရပါ။"
+                    } finally { busy = false }
+                }
+            }
+        } else when (selectedTab) {
             "Settings" -> SettingsScreen(Modifier.padding(padding))
-            "Projects" -> ProjectsScreen(importedName, Modifier.padding(padding))
-            else -> HomeScreen(importedName, Modifier.padding(padding)) { picker.launch(arrayOf("video/*")) }
+            "Projects" -> ProjectsScreen(projects, Modifier.padding(padding)) { selectedProject = it }
+            else -> HomeScreen(projects, Modifier.padding(padding), busy,
+                { picker.launch(arrayOf("video/*")) }, { selectedProject = it })
         }
     }
 }
 
 @Composable
-private fun HomeScreen(importedName: String?, modifier: Modifier, onImport: () -> Unit) {
+private fun HomeScreen(projects: List<MovieProject>, modifier: Modifier, busy: Boolean,
+    onImport: () -> Unit, onOpen: (MovieProject) -> Unit) {
     LazyColumn(modifier.fillMaxSize().background(Background),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
             Text("CONERZONE", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-            Spacer(Modifier.height(8.dp))
-            Text("Movie Recap Studio", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(7.dp))
+            Text("Movie Recap Studio", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text("Turn movies into stories worth watching.", color = Muted, fontSize = 14.sp)
         }
         item {
-            Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(24.dp)).padding(20.dp)) {
-                Text("START A NEW PROJECT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                Spacer(Modifier.height(14.dp))
+            Column(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(22.dp)).padding(20.dp)) {
+                Text("START A NEW PROJECT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
                 Text("Bring your movie.", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text("Import a video to begin your recap workflow.", color = Muted, fontSize = 14.sp)
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = onImport, modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(16.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-                    Icon(Icons.Default.Add, contentDescription = null); Spacer(Modifier.width(8.dp))
-                    Text("Import Movie", fontWeight = FontWeight.Bold)
+                Text("Import a video and preview it inside ConerZone.", color = Muted, fontSize = 13.sp)
+                Spacer(Modifier.height(18.dp))
+                Button(onClick = onImport, enabled = !busy, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(15.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    else { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Import Movie") }
                 }
-                importedName?.let { Spacer(Modifier.height(12.dp)); Text("Imported: " + it, color = Color(0xFF9EE6B0), fontSize = 12.sp) }
             }
         }
+        item { Text("YOUR RECENT PROJECTS", color = Color.White, fontWeight = FontWeight.Bold) }
+        if (projects.isEmpty()) item { Text("Movie Import လုပ်ပြီးရင် Project တွေ ဒီနေရာမှာ ပေါ်လာပါမယ်။", color = Muted) }
+        else items(projects.take(3), key = { it.id }) { ProjectRow(it, Modifier.clickable { onOpen(it) }) }
         item {
-            Text("RECAP WORKFLOW", color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                WorkflowStep("01", "Import video", "Choose a movie from your device", true)
-                WorkflowStep("02", "Extract & transcribe", "Prepare dialogue with timestamps", false)
-                WorkflowStep("03", "Generate AI recap", "Create a Burmese narration script", false)
-                WorkflowStep("04", "Voice & subtitles", "Build narration and synced captions", false)
-                WorkflowStep("05", "Export video", "Render your finished recap MP4", false)
+            Text("RECAP WORKFLOW", color = Color.White, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                WorkflowStep("01", "Import & preview video", "Video ကို App ထဲမှာ ကြည့်ရန်", true)
+                WorkflowStep("02", "Extract audio", "AAC အသံကို M4A အဖြစ် ထုတ်ရန်", true)
+                WorkflowStep("03", "Transcribe & AI recap", "Speech-to-text နှင့် မြန်မာ Recap", false)
+                WorkflowStep("04", "Voice & subtitles", "မြန်မာအသံနှင့် စာတန်းထိုး", false)
+                WorkflowStep("05", "Export video", "နောက်ဆုံး MP4 ဖိုင်ထုတ်ရန်", false)
             }
         }
-        item { Text("This foundation build includes local video importing. AI, speech, voice and rendering modules will be added in later stages.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp) }
+        item { Text("လက်ရှိအဆင့်တွင် Video Preview၊ Project History နှင့် AAC Audio Extraction ကို ထည့်သွင်းထားသည်။", color = Muted, fontSize = 11.sp) }
+    }
+}
+
+@Composable
+private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().background(Surface, RoundedCornerShape(15.dp)).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Default.FolderOpen, null, tint = Accent, modifier = Modifier.size(28.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(project.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(if (project.audioPath == null) "Video imported · Audio not extracted" else "Video + Audio ready",
+                color = Muted, fontSize = 11.sp)
+        }
+        Icon(Icons.Default.PlayArrow, null, tint = Accent)
+    }
+}
+
+@Composable
+private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean,
+    onBack: () -> Unit, onExtract: () -> Unit) {
+    Column(modifier.fillMaxSize().background(Background).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
+            Text("Project Preview", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        VideoPreview(project.videoPath)
+        Spacer(Modifier.height(14.dp))
+        Text(project.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text("Imported ${SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(project.createdAt))}",
+            color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("AUDIO EXTRACTION", color = Color.White, fontWeight = FontWeight.Bold)
+        Text(if (project.audioPath == null) "AAC audio ကို M4A ဖိုင်အဖြစ် ထုတ်ယူပါ။"
+            else "Extracted: ${File(project.audioPath).name}", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onExtract, enabled = !busy && project.audioPath == null,
+            modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+            else Text(if (project.audioPath == null) "Extract Audio (M4A)" else "Audio Extracted")
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("မှတ်ချက် - လက်ရှိ Extractor သည် AAC Audio track ပါသော video များကိုသာ ထောက်ပံ့သည်။",
+            color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun VideoPreview(path: String) {
+    val context = LocalContext.current
+    val player = remember(path) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
+            prepare()
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = player; useController = true } },
+        update = { it.player = player },
+        modifier = Modifier.fillMaxWidth().height(220.dp).background(Color.Black, RoundedCornerShape(16.dp)))
+}
+
+@Composable
+private fun ProjectsScreen(projects: List<MovieProject>, modifier: Modifier, onOpen: (MovieProject) -> Unit) {
+    Column(modifier.fillMaxSize().background(Background).padding(20.dp)) {
+        Text("Projects", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        if (projects.isEmpty()) Text("သိမ်းထားတဲ့ Project မရှိသေးပါ။", color = Muted)
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(projects, key = { it.id }) { ProjectRow(it, Modifier.clickable { onOpen(it) }) }
+        }
     }
 }
 
 @Composable
 private fun WorkflowStep(number: String, title: String, subtitle: String, active: Boolean) {
-    Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(14.dp),
+    Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(15.dp)).padding(13.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(38.dp).background(if (active) Accent.copy(alpha = .2f) else Color(0xFF222938),
-            RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).background(if (active) Accent.copy(alpha = .2f) else Color(0xFF222938),
+            RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
             Text(number, color = if (active) Accent else Muted, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(subtitle, color = Muted, fontSize = 12.sp)
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(subtitle, color = Muted, fontSize = 11.sp)
         }
         Text(if (active) "READY" else "NEXT", color = if (active) Color(0xFF9EE6B0) else Muted,
             fontSize = 9.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun ProjectsScreen(importedName: String?, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().background(Background).padding(20.dp)) {
-        Text("Projects", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp))
-        if (importedName == null) Text("Your projects will appear here after you import a movie.", color = Muted)
-        else Row(Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(16.dp)).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Accent)
-            Spacer(Modifier.width(12.dp)); Text(importedName, color = Color.White)
-        }
     }
 }
 
@@ -173,9 +291,86 @@ private fun SettingsScreen(modifier: Modifier = Modifier) {
         Text("Settings", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
         Text("ConerZone", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text("Version 1.0.0 · Android", color = Muted, fontSize = 13.sp)
+        Text("Version 1.1.0 · Android", color = Muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
-        Text("AI provider keys, speech services and export preferences will be configured here in upcoming stages.",
+        Text("AI keys, speech services and export preferences will be configured in upcoming stages.",
             color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+    }
+}
+
+private class ProjectStore(context: Context) {
+    private val prefs = context.getSharedPreferences("conerzone_projects", Context.MODE_PRIVATE)
+    fun load(): List<MovieProject> {
+        val array = JSONArray(prefs.getString("items", "[]") ?: "[]")
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val path = item.optString("videoPath")
+                if (path.isBlank() || !File(path).exists()) continue
+                val audio = item.optString("audioPath").takeIf { it.isNotBlank() && File(it).exists() }
+                add(MovieProject(item.optString("id"), item.optString("name"), path, audio, item.optLong("createdAt")))
+            }
+        }.sortedByDescending { it.createdAt }
+    }
+    fun save(project: MovieProject) {
+        val all = (load().filterNot { it.id == project.id } + project).sortedByDescending { it.createdAt }
+        val array = JSONArray()
+        all.forEach { p -> array.put(JSONObject().apply {
+            put("id", p.id); put("name", p.name); put("videoPath", p.videoPath)
+            put("audioPath", p.audioPath ?: ""); put("createdAt", p.createdAt)
+        }) }
+        prefs.edit().putString("items", array.toString()).apply()
+    }
+}
+
+private fun extractAacAudio(videoPath: String): String {
+    val source = File(videoPath)
+    check(source.exists()) { "မူရင်း Video ဖိုင်ကို ရှာမတွေ့ပါ။" }
+    val extractor = MediaExtractor()
+    var muxer: MediaMuxer? = null
+    var started = false
+    val output = File(source.parentFile, source.nameWithoutExtension + "_audio.m4a")
+    try {
+        extractor.setDataSource(source.absolutePath)
+        var audioTrack = -1
+        var audioFormat: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val format = extractor.getTrackFormat(i)
+            if (format.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm") {
+                audioTrack = i; audioFormat = format; break
+            }
+        }
+        check(audioTrack >= 0 && audioFormat != null) {
+            "AAC Audio track မတွေ့ပါ။ လက်ရှိအဆင့်တွင် AAC ပါသော video ကိုသာ ထောက်ပံ့ပါတယ်။"
+        }
+        extractor.selectTrack(audioTrack)
+        if (output.exists()) output.delete()
+        muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val outputTrack = muxer.addTrack(audioFormat)
+        muxer.start(); started = true
+        val maxSize = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
+            audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024) else 1024 * 1024
+        val buffer = java.nio.ByteBuffer.allocateDirect(maxSize)
+        val info = MediaCodec.BufferInfo()
+        while (true) {
+            buffer.clear()
+            val size = extractor.readSampleData(buffer, 0)
+            if (size < 0) break
+            info.offset = 0; info.size = size
+            info.presentationTimeUs = extractor.sampleTime
+            info.flags = extractor.sampleFlags
+            muxer.writeSampleData(outputTrack, buffer, info)
+            extractor.advance()
+        }
+        muxer.stop(); started = false
+        check(output.exists() && output.length() > 0) { "Audio ဖိုင်ထုတ်ယူမှု မအောင်မြင်ပါ။" }
+        return output.absolutePath
+    } catch (e: Exception) {
+        output.delete()
+        throw e
+    } finally {
+        if (started) try { muxer?.stop() } catch (_: Exception) {}
+        try { muxer?.release() } catch (_: Exception) {}
+        extractor.release()
     }
 }
