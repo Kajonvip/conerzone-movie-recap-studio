@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -53,7 +55,9 @@ data class MovieProject(
     val name: String,
     val videoPath: String,
     val audioPath: String? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val transcriptText: String? = null,
+    val recapText: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -62,7 +66,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Background,
                 surface = Surface, onBackground = Color.White, onSurface = Color.White)) {
-                ConerZoneApp(ProjectStore(this), ::copyMovie)
+                ConerZoneApp(ProjectStore(this), ApiKeyVault(this), ::copyMovie)
             }
         }
     }
@@ -83,13 +87,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ConerZoneApp(store: ProjectStore, importMovie: (Uri) -> MovieProject) {
+private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (Uri) -> MovieProject) {
     val scope = rememberCoroutineScope()
     val projects = remember { mutableStateListOf<MovieProject>() }
     var selectedTab by remember { mutableStateOf("Home") }
     var selectedProject by remember { mutableStateOf<MovieProject?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var taskStatus by remember { mutableStateOf("") }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
@@ -127,7 +132,7 @@ private fun ConerZoneApp(store: ProjectStore, importMovie: (Uri) -> MovieProject
         }) { padding ->
         val current = selectedProject
         if (current != null) {
-            ProjectDetailScreen(current, Modifier.padding(padding), busy, { selectedProject = null }) {
+            ProjectDetailScreen(current, Modifier.padding(padding), busy, taskStatus, { selectedProject = null }, {
                 if (!busy) scope.launch {
                     busy = true
                     try {
@@ -138,13 +143,48 @@ private fun ConerZoneApp(store: ProjectStore, importMovie: (Uri) -> MovieProject
                         if (index >= 0) projects[index] = updated
                         selectedProject = updated
                         message = "Audio ကို M4A ဖိုင်အဖြစ် ထုတ်ယူပြီးပါပြီ။"
-                    } catch (e: Exception) {
-                        message = e.message ?: "Audio ထုတ်ယူမရပါ။"
-                    } finally { busy = false }
+                    } catch (e: Exception) { message = e.message ?: "Audio ထုတ်ယူမရပါ။" }
+                    finally { busy = false; taskStatus = "" }
                 }
-            }
+            }, onTranscribe = {
+                val key = vault.assemblyAiKey()
+                if (key.isBlank()) message = "Settings ထဲမှာ AssemblyAI API Key ထည့်ပါ။"
+                else if (!busy && current.audioPath != null) scope.launch {
+                    busy = true; taskStatus = "AssemblyAI Transcription လုပ်နေသည်..."
+                    try {
+                        val transcript = withContext(Dispatchers.IO) {
+                            AiServices.transcribe(File(current.audioPath), key) { }
+                        }
+                        val updated = current.copy(transcriptText = transcript, recapText = null)
+                        withContext(Dispatchers.IO) { store.save(updated) }
+                        val index = projects.indexOfFirst { it.id == updated.id }
+                        if (index >= 0) projects[index] = updated
+                        selectedProject = updated
+                        message = "Transcript ရရှိပါပြီ။"
+                    } catch (e: Exception) { message = e.message ?: "Transcription မအောင်မြင်ပါ။" }
+                    finally { busy = false; taskStatus = "" }
+                }
+            }, onGenerateRecap = {
+                val key = vault.geminiKey()
+                if (key.isBlank()) message = "Settings ထဲမှာ Gemini API Key ထည့်ပါ။"
+                else if (!busy && !current.transcriptText.isNullOrBlank()) scope.launch {
+                    busy = true; taskStatus = "Gemini မြန်မာ Recap ရေးသားနေသည်..."
+                    try {
+                        val recap = withContext(Dispatchers.IO) {
+                            AiServices.generateMyanmarRecap(current.transcriptText, key)
+                        }
+                        val updated = current.copy(recapText = recap)
+                        withContext(Dispatchers.IO) { store.save(updated) }
+                        val index = projects.indexOfFirst { it.id == updated.id }
+                        if (index >= 0) projects[index] = updated
+                        selectedProject = updated
+                        message = "မြန်မာ Movie Recap ရေးသားပြီးပါပြီ။"
+                    } catch (e: Exception) { message = e.message ?: "Gemini Recap မအောင်မြင်ပါ။" }
+                    finally { busy = false; taskStatus = "" }
+                }
+            })
         } else when (selectedTab) {
-            "Settings" -> SettingsScreen(Modifier.padding(padding))
+            "Settings" -> SettingsScreen(Modifier.padding(padding), vault)
             "Projects" -> ProjectsScreen(projects, Modifier.padding(padding)) { selectedProject = it }
             else -> HomeScreen(projects, Modifier.padding(padding), busy,
                 { picker.launch(arrayOf("video/*")) }, { selectedProject = it })
@@ -210,9 +250,9 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean,
-    onBack: () -> Unit, onExtract: () -> Unit) {
-    Column(modifier.fillMaxSize().background(Background).padding(18.dp)) {
+private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
+    onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit) {
+    Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
             Text("Project Preview", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
@@ -237,6 +277,39 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
         Spacer(Modifier.height(12.dp))
         Text("မှတ်ချက် - လက်ရှိ Extractor သည် AAC Audio track ပါသော video များကိုသာ ထောက်ပံ့သည်။",
             color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(22.dp))
+        Text("03 · TRANSCRIPTION", color = Color.White, fontWeight = FontWeight.Bold)
+        Text(if (project.transcriptText.isNullOrBlank()) "Audio ကို စာသားအဖြစ် ပြောင်းပါ။" else "Transcript ရရှိပြီးပါပြီ။",
+            color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(9.dp))
+        Button(onClick = onTranscribe, enabled = !busy && project.audioPath != null,
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text(if (project.transcriptText.isNullOrBlank()) "Transcribe with AssemblyAI" else "Transcribe Again")
+        }
+        if (!project.transcriptText.isNullOrBlank()) {
+            Text("TRANSCRIPT PREVIEW", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(project.transcriptText.take(1800), color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("04 · GEMINI MYANMAR RECAP", color = Color.White, fontWeight = FontWeight.Bold)
+        Button(onClick = onGenerateRecap, enabled = !busy && !project.transcriptText.isNullOrBlank(),
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text(if (project.recapText.isNullOrBlank()) "Generate Myanmar Recap" else "Regenerate Recap")
+        }
+        if (!project.recapText.isNullOrBlank()) {
+            Text("MYANMAR RECAP SCRIPT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(project.recapText, color = Color.White, fontSize = 13.sp, lineHeight = 20.sp)
+        }
+        if (busy && taskStatus.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+                Spacer(Modifier.width(9.dp))
+                Text(taskStatus, color = Muted, fontSize = 12.sp)
+            }
+        }
     }
 }
 
@@ -286,15 +359,43 @@ private fun WorkflowStep(number: String, title: String, subtitle: String, active
 }
 
 @Composable
-private fun SettingsScreen(modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxSize().background(Background).padding(20.dp)) {
+private fun SettingsScreen(modifier: Modifier = Modifier, vault: ApiKeyVault) {
+    var assemblyKey by remember { mutableStateOf(vault.assemblyAiKey()) }
+    var geminiKey by remember { mutableStateOf(vault.geminiKey()) }
+    var saved by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Settings", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
         Text("ConerZone", color = Color.White, fontWeight = FontWeight.SemiBold)
-        Text("Version 1.1.0 · Android", color = Muted, fontSize = 13.sp)
-        Spacer(Modifier.height(20.dp))
-        Text("AI keys, speech services and export preferences will be configured in upcoming stages.",
-            color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Text("Version 1.2.0 · Android", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(22.dp))
+        Text("AI SERVICE KEYS", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("API Key များကို Android Keystore ဖြင့် encrypt လုပ်ပြီး ဖုန်းထဲတွင် သိမ်းဆည်းပါသည်။", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(14.dp))
+        Text("AssemblyAI API Key", color = Color.White, fontSize = 13.sp)
+        OutlinedTextField(value = assemblyKey, onValueChange = { assemblyKey = it; saved = false },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Enter AssemblyAI key") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = Accent, unfocusedBorderColor = Muted))
+        Spacer(Modifier.height(12.dp))
+        Text("Gemini API Key", color = Color.White, fontSize = 13.sp)
+        OutlinedTextField(value = geminiKey, onValueChange = { geminiKey = it; saved = false },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Enter Gemini key") },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = Accent, unfocusedBorderColor = Muted))
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = {
+            vault.saveAssemblyAiKey(assemblyKey.trim())
+            vault.saveGeminiKey(geminiKey.trim())
+            saved = true
+        }, modifier = Modifier.fillMaxWidth().height(48.dp), colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text("Save API Keys")
+        }
+        if (saved) Text("API Keys ကို လုံခြုံစွာ သိမ်းဆည်းပြီးပါပြီ။", color = Color(0xFF9EE6B0), fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("မှတ်ချက် - API အသုံးပြုမှုအတွက် AssemblyAI နှင့် Google Gemini တို့၏ account / billing / quota သတ်မှတ်ချက်များ ရှိနိုင်ပါသည်။", color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -308,7 +409,8 @@ private class ProjectStore(context: Context) {
                 val path = item.optString("videoPath")
                 if (path.isBlank() || !File(path).exists()) continue
                 val audio = item.optString("audioPath").takeIf { it.isNotBlank() && File(it).exists() }
-                add(MovieProject(item.optString("id"), item.optString("name"), path, audio, item.optLong("createdAt")))
+                add(MovieProject(item.optString("id"), item.optString("name"), path, audio, item.optLong("createdAt"),
+                item.optString("transcriptText").takeIf { it.isNotBlank() }, item.optString("recapText").takeIf { it.isNotBlank() }))
             }
         }.sortedByDescending { it.createdAt }
     }
@@ -318,6 +420,7 @@ private class ProjectStore(context: Context) {
         all.forEach { p -> array.put(JSONObject().apply {
             put("id", p.id); put("name", p.name); put("videoPath", p.videoPath)
             put("audioPath", p.audioPath ?: ""); put("createdAt", p.createdAt)
+            put("transcriptText", p.transcriptText ?: ""); put("recapText", p.recapText ?: "")
         }) }
         prefs.edit().putString("items", array.toString()).apply()
     }
