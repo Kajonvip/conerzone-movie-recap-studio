@@ -18,7 +18,7 @@ void main() {
     expect(find.text('Choose Movie Video'), findsOneWidget);
     expect(find.text('Recap workflow'), findsOneWidget);
     expect(find.text('Studio'), findsOneWidget);
-    expect(find.text('Projects'), findsOneWidget);
+    expect(find.text('Projects'), findsNWidgets(2));
     expect(find.text('Tools'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
   });
