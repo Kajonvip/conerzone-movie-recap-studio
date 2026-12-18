@@ -250,7 +250,7 @@ private fun VideoPreview(path: String) {
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
-    AndroidView(factory = { ctx -> PlayerView(ctx).apply { player = player; useController = true } },
+    AndroidView(factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
         update = { it.player = player },
         modifier = Modifier.fillMaxWidth().height(220.dp).background(Color.Black, RoundedCornerShape(16.dp)))
 }
