@@ -1,49 +1,43 @@
 # ConerZone Movie Recap Studio
 
-An Android-first movie recap application by ConerZone.
+ConerZone is an Android-first movie recap creator. This rebuild uses the public Recap app as a feature/workflow reference while keeping ConerZone's own brand, source code, and implementation.
 
-## Product direction
+## Brand asset
 
-The target architecture is **AI + Offline Hybrid**:
+- `Conerzonelogo.png` is the original ConerZone logo and must be retained.
+- The app uses a dark studio interface with a green accent and four main areas: Studio, Projects, Tools, and Settings.
 
-- **Gemini API:** movie understanding and recap-script generation.
-- **On-device editing:** timeline, subtitles, preview, and project management.
-- **Local rendering:** export the finished recap video on the Android device.
-- **Voice:** evaluate an offline Burmese voice model only after checking its model files, license, Burmese quality, and Android compatibility.
+## Target feature workflow
 
-## Implemented and verified in the current foundation
+1. Import a movie and create a local project.
+2. Extract audio and transcribe dialogue with timestamps.
+3. Analyze the story and generate a Burmese recap script with Gemini.
+4. Generate Burmese narration using an evaluated on-device ONNX voice model.
+5. Edit subtitles and synchronize narration with the video.
+6. Render and export the final MP4 locally on Android.
+7. Provide supporting thumbnail, clip, and project-history tools.
 
-- Flutter Android project and dark ConerZone Studio home screen.
-- Movie file selection through Android's file picker.
-- Copy selected videos into app-owned documents storage.
-- Basic video preview with play/pause and seek controls.
-- Recent-project list persisted with SharedPreferences.
-- Gemini API key entry in Settings, stored with Android secure storage.
-- GitHub Actions workflow for static analysis, widget tests, and release APK generation.
+## Current rebuild milestone
 
-## Not implemented yet
+- New ConerZone Studio navigation and dashboard.
+- New Projects, Tools, and Settings sections.
+- Movie import and app-private project storage.
+- Project list persistence.
+- Gemini API key stored using Android secure storage.
+- GitHub Actions workflow for Flutter analysis, widget tests, and Android release APK.
 
-- Gemini movie-file analysis and recap-script generation (secure API key settings are in place; AI requests are the next implementation step).
-- Automatic scene selection.
-- Burmese text-to-speech and voice controls.
-- Subtitle editing and SRT export.
-- Timeline editing and transitions.
-- Local FFmpeg-based final MP4 rendering.
-- Full project recovery, render progress, and cancellation.
+The Tools page currently identifies planned modules. Transcription, Gemini movie analysis, Burmese ONNX TTS, subtitle editing, native video rendering, downloader, and thumbnail/clip processing are not yet implemented in this milestone.
 
-A successful APK build confirms compilation and packaging only. Device testing is still required for movie import, playback, storage persistence, and performance with large video files.
+## Architecture direction
 
-## Build
+- Flutter/Dart: application UI, navigation, project workflow, and settings.
+- Kotlin/Android native: platform-specific audio/video processing, ONNX Runtime integration, and Media3-based rendering where appropriate.
+- Platform channels: communication between Flutter and Android native modules.
+- Gemini: story understanding and recap writing.
+- User-supplied API keys: no API secrets are committed to the repository.
 
-The GitHub Actions workflow generates the Android platform folder in CI, runs Flutter checks, builds a release APK, and uploads it as the artifact:
+## Build and verification
 
-`conerzone-movie-recap-studio-apk`
+The GitHub Actions workflow generates the Android host project in CI, runs `flutter analyze`, runs `flutter test`, and builds a release APK.
 
-To build locally when Flutter and the Android toolchain are available:
-
-```bash
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --release
-```
+A successful CI build verifies compilation and packaging only. Real-device testing is still required for media codecs, large files, audio routing, ONNX inference, and final video rendering.
