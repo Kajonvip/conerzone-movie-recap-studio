@@ -26,3 +26,10 @@ GitHub Actions builds the debug APK using Java 17 and Gradle 8.11.1.
 - Uses AndroidX Media3 Transformer to remove the video track and export audio as AAC in an M4A container.
 - Media3 decodes supported input audio formats and encodes AAC; actual input support depends on the Android device's available decoders and the input container.
 - This does not guarantee support for every codec or damaged/unsupported media file.
+
+
+### Burmese voice and subtitles
+- Uses the Android device's installed Text-to-Speech engine with the Myanmar (Burmese) locale to synthesize a WAV narration file.
+- Creates an SRT subtitle file from the recap script. Subtitle timing is estimated from text length, not aligned to spoken-word timestamps.
+- Burmese voice generation requires a compatible Burmese TTS voice installed on the device. This is not the Nara ONNX offline voice model yet.
+- Generated WAV and SRT files are stored in the app's private exports directory. They are not yet muxed into the final MP4.

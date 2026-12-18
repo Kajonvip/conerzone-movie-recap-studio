@@ -62,7 +62,9 @@ data class MovieProject(
     val audioPath: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val transcriptText: String? = null,
-    val recapText: String? = null
+    val recapText: String? = null,
+    val narrationPath: String? = null,
+    val subtitlePath: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -193,6 +195,31 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     } catch (e: Exception) { message = e.message ?: "Gemini Recap မအောင်မြင်ပါ။" }
                     finally { busy = false; taskStatus = "" }
                 }
+            }, onGenerateVoiceSubtitle = {
+                val script = current.recapText.orEmpty()
+                if (script.isBlank()) message = "အရင်ဆုံး မြန်မာ Recap ရေးသားပါ။"
+                else if (!busy) scope.launch {
+                    busy = true
+                    taskStatus = "မြန်မာအသံနှင့် Subtitle ဖန်တီးနေသည်..."
+                    try {
+                        val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
+                        val base = current.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                        val voiceFile = File(exportDir, "${base}_myanmar_voice.wav")
+                        val subtitleFile = File(exportDir, "${base}_myanmar.srt")
+                        VoiceSubtitleService.createMyanmarVoice(context, script, voiceFile)
+                        withContext(Dispatchers.IO) {
+                            VoiceSubtitleService.createEstimatedSrt(script, subtitleFile)
+                        }
+                        val updated = current.copy(narrationPath = voiceFile.absolutePath, subtitlePath = subtitleFile.absolutePath)
+                        withContext(Dispatchers.IO) { store.save(updated) }
+                        val index = projects.indexOfFirst { it.id == updated.id }
+                        if (index >= 0) projects[index] = updated
+                        selectedProject = updated
+                        message = "မြန်မာအသံဖိုင်နှင့် SRT Subtitle ဖန်တီးပြီးပါပြီ။"
+                    } catch (e: Exception) {
+                        message = e.message ?: "Voice / Subtitle ဖန်တီးမရပါ။"
+                    } finally { busy = false; taskStatus = "" }
+                }
             })
         } else when (selectedTab) {
             "Settings" -> SettingsScreen(Modifier.padding(padding), vault)
@@ -262,7 +289,8 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
-    onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit) {
+    onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
+    onGenerateVoiceSubtitle: () -> Unit) {
     Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
@@ -312,6 +340,22 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
         if (!project.recapText.isNullOrBlank()) {
             Text("MYANMAR RECAP SCRIPT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(project.recapText, color = Color.White, fontSize = 13.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(18.dp))
+            Text("05 · MYANMAR VOICE & SUBTITLES", color = Color.White, fontWeight = FontWeight.Bold)
+            Text(
+                if (project.narrationPath != null && project.subtitlePath != null)
+                    "Voice: ${File(project.narrationPath).name} · Subtitle: ${File(project.subtitlePath).name}"
+                else "ဖုန်းရဲ့ မြန်မာ TTS Engine ကိုသုံးပြီး WAV အသံဖိုင်နဲ့ ခန့်မှန်းချိန် SRT ဖိုင် ထုတ်ပါ။",
+                color = Muted, fontSize = 12.sp
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onGenerateVoiceSubtitle, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                Text(if (project.narrationPath == null) "Generate Burmese Voice + SRT" else "Regenerate Voice + SRT")
+            }
+            Text("မှတ်ချက် - ဖုန်းတွင် မြန်မာ TTS အသံမရှိပါက Voice မထုတ်နိုင်ပါ။ SRT အချိန်များသည် စာသားအရှည်အပေါ် ခန့်မှန်းထားခြင်းဖြစ်ပြီး အသံနှင့် အပြည့်အဝ Sync မဖြစ်နိုင်သေးပါ။",
+                color = Muted, fontSize = 11.sp)
         }
         if (busy && taskStatus.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -421,7 +465,9 @@ private class ProjectStore(context: Context) {
                 if (path.isBlank() || !File(path).exists()) continue
                 val audio = item.optString("audioPath").takeIf { it.isNotBlank() && File(it).exists() }
                 add(MovieProject(item.optString("id"), item.optString("name"), path, audio, item.optLong("createdAt"),
-                item.optString("transcriptText").takeIf { it.isNotBlank() }, item.optString("recapText").takeIf { it.isNotBlank() }))
+                item.optString("transcriptText").takeIf { it.isNotBlank() }, item.optString("recapText").takeIf { it.isNotBlank() },
+                item.optString("narrationPath").takeIf { it.isNotBlank() && File(it).exists() },
+                item.optString("subtitlePath").takeIf { it.isNotBlank() && File(it).exists() }))
             }
         }.sortedByDescending { it.createdAt }
     }
@@ -432,6 +478,7 @@ private class ProjectStore(context: Context) {
             put("id", p.id); put("name", p.name); put("videoPath", p.videoPath)
             put("audioPath", p.audioPath ?: ""); put("createdAt", p.createdAt)
             put("transcriptText", p.transcriptText ?: ""); put("recapText", p.recapText ?: "")
+            put("narrationPath", p.narrationPath ?: ""); put("subtitlePath", p.subtitlePath ?: "")
         }) }
         prefs.edit().putString("items", array.toString()).apply()
     }
