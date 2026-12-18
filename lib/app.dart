@@ -7,7 +7,7 @@ class ConerZoneApp extends StatelessWidget {
   Widget build(BuildContext context) {
     const brandGold = Color(0xFFE4B95F);
     const background = Color(0xFF101114);
-    
+
     return MaterialApp(
       title: 'ConerZone Movie Recap Studio',
       debugShowCheckedModeBanner: false,
@@ -64,7 +64,7 @@ class StudioHomePage extends StatelessWidget {
                 'AI နဲ့ Movie Recap ဖန်တီးဖို့ သင့်ရဲ့ Studio',
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.white.withValues(alpha: 0.65),
+                  color: Colors.white.withOpacity(0.65),
                 ),
               ),
               const SizedBox(height: 28),
@@ -75,7 +75,7 @@ class StudioHomePage extends StatelessWidget {
                   color: const Color(0xFF1A1C21),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: const Color(0xFFE4B95F).withValues(alpha: 0.35),
+                    color: const Color(0xFFE4B95F).withOpacity(0.35),
                   ),
                 ),
                 child: Column(
@@ -100,7 +100,7 @@ class StudioHomePage extends StatelessWidget {
                       'ဒီနေရာမှာ Project ဖန်တီးမှုကို နောက်အဆင့်မှာ ထည့်သွင်းပါမယ်။',
                       style: TextStyle(
                         height: 1.5,
-                        color: Colors.white.withValues(alpha: 0.65),
+                        color: Colors.white.withOpacity(0.65),
                       ),
                     ),
                     const SizedBox(height: 18),
