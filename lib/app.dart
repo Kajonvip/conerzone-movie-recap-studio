@@ -33,6 +33,14 @@ class StudioHomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: 64,
+        leading: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Image.asset(
+            'Conerzonelogo.png',
+            fit: BoxFit.contain,
+          ),
+        ),
         title: const Text(
           'ConerZone',
           style: TextStyle(fontWeight: FontWeight.bold),
@@ -52,6 +60,15 @@ class StudioHomePage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 20),
+              Center(
+                child: Image.asset(
+                  'Conerzonelogo.png',
+                  width: 104,
+                  height: 104,
+                  fit: BoxFit.contain,
+                ),
+              ),
+              const SizedBox(height: 22),
               const Text(
                 'Movie Recap Studio',
                 style: TextStyle(
