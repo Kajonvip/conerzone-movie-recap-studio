@@ -10,12 +10,16 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('ConerZone studio home screen renders', (tester) async {
+  testWidgets('ConerZone rebuilt studio shell renders', (tester) async {
     await tester.pumpWidget(const ConerZoneApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Movie Recap Studio'), findsOneWidget);
     expect(find.text('Choose Movie Video'), findsOneWidget);
-    expect(find.text('Recent Projects'), findsOneWidget);
+    expect(find.text('Recap workflow'), findsOneWidget);
+    expect(find.text('Studio'), findsOneWidget);
+    expect(find.text('Projects'), findsOneWidget);
+    expect(find.text('Tools'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
   });
 }
