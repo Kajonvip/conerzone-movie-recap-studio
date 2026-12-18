@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
 
 class ConerZoneApp extends StatelessWidget {
@@ -112,8 +113,15 @@ class _StudioHomePageState extends State<StudioHomePage> {
         return;
       }
 
-      final project = _MovieProject(name: file.name, path: path);
-      _projects.removeWhere((p) => p.path == path);
+      // Copy the selected movie into app-owned storage so its path remains
+      // available after the picker cache is cleaned by Android.
+      final appDirectory = await getApplicationDocumentsDirectory();
+      final movieDirectory = Directory('${appDirectory.path}/movies');
+      await movieDirectory.create(recursive: true);
+      final safeName = '${DateTime.now().millisecondsSinceEpoch}_${file.name}';
+      final savedFile = await File(path).copy('${movieDirectory.path}/$safeName');
+      final project = _MovieProject(name: file.name, path: savedFile.path);
+      _projects.removeWhere((p) => p.path == savedFile.path);
       _projects.insert(0, project);
       await _saveProjects();
       await _openProject(project);
