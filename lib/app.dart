@@ -2,70 +2,70 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:video_player/video_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const bg = Color(0xFF0B0D10);
+const panel = Color(0xFF171B21);
+const accent = Color(0xFF45D6A1);
+const muted = Color(0xFF929BA7);
 
 class ConerZoneApp extends StatelessWidget {
   const ConerZoneApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    const gold = Color(0xFFE4B95F);
-    return MaterialApp(
-      title: 'ConerZone Movie Recap Studio',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF101114),
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: gold,
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'ConerZone Movie Recap Studio',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
           brightness: Brightness.dark,
-          surface: const Color(0xFF1A1C21),
+          scaffoldBackgroundColor: bg,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: accent,
+            brightness: Brightness.dark,
+            surface: panel,
+          ),
+          useMaterial3: true,
+          appBarTheme: const AppBarTheme(
+            backgroundColor: bg,
+            surfaceTintColor: Colors.transparent,
+          ),
         ),
-        useMaterial3: true,
-      ),
-      home: const StudioHomePage(),
-    );
-  }
+        home: const StudioShell(),
+      );
 }
 
-class _MovieProject {
-  const _MovieProject({required this.name, required this.path});
-
+class MovieProject {
+  const MovieProject({required this.name, required this.path});
   final String name;
   final String path;
 
-  Map<String, String> toJson() => {'name': name, 'path': path};
+  Map<String, String> toMap() => {'name': name, 'path': path};
 
-  factory _MovieProject.fromJson(Map<String, dynamic> json) {
-    return _MovieProject(
-      name: json['name'] as String,
-      path: json['path'] as String,
-    );
-  }
+  factory MovieProject.fromMap(Map<String, dynamic> map) => MovieProject(
+        name: map['name'] as String,
+        path: map['path'] as String,
+      );
 }
 
-class StudioHomePage extends StatefulWidget {
-  const StudioHomePage({super.key});
+class StudioShell extends StatefulWidget {
+  const StudioShell({super.key});
 
   @override
-  State<StudioHomePage> createState() => _StudioHomePageState();
+  State<StudioShell> createState() => _StudioShellState();
 }
 
-class _StudioHomePageState extends State<StudioHomePage> {
-  static const _storageKey = 'conerzone_movie_projects';
-  static const _geminiApiKeyStorageKey = 'conerzone_gemini_api_key';
-  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
-  final List<_MovieProject> _projects = [];
-  VideoPlayerController? _player;
-  String? _selectedPath;
-  String? _selectedName;
+class _StudioShellState extends State<StudioShell> {
+  static const _storageKey = 'conerzone_projects_v2';
+  static const _secureStorage = FlutterSecureStorage();
+
+  int _tab = 0;
   bool _loading = true;
-  bool _picking = false;
+  bool _importing = false;
   String? _error;
+  List<MovieProject> _projects = [];
 
   @override
   void initState() {
@@ -76,31 +76,34 @@ class _StudioHomePageState extends State<StudioHomePage> {
   Future<void> _loadProjects() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList(_storageKey) ?? [];
-      for (final item in saved) {
-        final project = _MovieProject.fromJson(
-          jsonDecode(item) as Map<String, dynamic>,
+      final values = prefs.getStringList(_storageKey) ?? [];
+      final loaded = <MovieProject>[];
+      for (final value in values) {
+        final project = MovieProject.fromMap(
+          jsonDecode(value) as Map<String, dynamic>,
         );
-        if (File(project.path).existsSync()) _projects.add(project);
+        if (await File(project.path).exists()) loaded.add(project);
       }
+      if (mounted) setState(() => _projects = loaded);
     } catch (_) {
-      _error = 'သိမ်းထားသော Project များကို ဖတ်မရပါ။';
+      if (mounted) setState(() => _error = 'Project စာရင်းကို ဖတ်မရပါ။');
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    if (mounted) setState(() => _loading = false);
   }
 
   Future<void> _saveProjects() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(
       _storageKey,
-      _projects.map((p) => jsonEncode(p.toJson())).toList(),
+      _projects.map((p) => jsonEncode(p.toMap())).toList(),
     );
   }
 
-  Future<void> _pickMovie() async {
-    if (_picking) return;
+  Future<void> _importMovie() async {
+    if (_importing) return;
     setState(() {
-      _picking = true;
+      _importing = true;
       _error = null;
     });
     try {
@@ -109,491 +112,717 @@ class _StudioHomePageState extends State<StudioHomePage> {
         allowMultiple: false,
       );
       if (result == null || result.files.isEmpty) return;
-      final file = result.files.single;
-      final path = file.path;
-      if (path == null || !File(path).existsSync()) {
-        setState(() => _error = 'ရွေးချယ်ထားသော Video ဖိုင်ကို ဖွင့်မရပါ။');
-        return;
+      final picked = result.files.single;
+      final source = picked.path;
+      if (source == null || !await File(source).exists()) {
+        throw const FileSystemException('Selected video is unavailable');
       }
-
-      // Copy the selected movie into app-owned storage so its path remains
-      // available after the picker cache is cleaned by Android.
-      final appDirectory = await getApplicationDocumentsDirectory();
-      final movieDirectory = Directory('${appDirectory.path}/movies');
-      await movieDirectory.create(recursive: true);
-      final safeName = '${DateTime.now().millisecondsSinceEpoch}_${file.name}';
-      final savedFile = await File(path).copy('${movieDirectory.path}/$safeName');
-      final project = _MovieProject(name: file.name, path: savedFile.path);
-      _projects.removeWhere((p) => p.path == savedFile.path);
-      _projects.insert(0, project);
+      final docs = await getApplicationDocumentsDirectory();
+      final folder = Directory(docs.path + '/conerzone/movies');
+      await folder.create(recursive: true);
+      final safeName =
+          DateTime.now().millisecondsSinceEpoch.toString() + '_' + picked.name;
+      final copied = await File(source).copy(folder.path + '/' + safeName);
+      final project = MovieProject(name: picked.name, path: copied.path);
+      _projects = [
+        project,
+        ..._projects.where((item) => item.path != project.path),
+      ];
       await _saveProjects();
-      await _openProject(project);
-    } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Video ရွေးချယ်ရာတွင် ပြဿနာရှိသည်: $e');
+        setState(() {
+          _tab = 1;
+          _error = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Movie ကို Project Library ထဲသို့ ထည့်ပြီးပါပြီ။')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Video ဖိုင်ကို ထည့်သွင်းမရပါ။ နောက်တစ်ကြိမ် စမ်းကြည့်ပါ။');
       }
     } finally {
-      if (mounted) setState(() => _picking = false);
+      if (mounted) setState(() => _importing = false);
     }
   }
 
-  Future<void> _openProject(_MovieProject project) async {
-    final oldPlayer = _player;
+  Future<void> _removeProject(MovieProject project) async {
     setState(() {
-      _player = null;
-      _selectedPath = project.path;
-      _selectedName = project.name;
-      _error = null;
+      _projects = _projects.where((item) => item.path != project.path).toList();
     });
-    await oldPlayer?.dispose();
-
-    try {
-      final controller = VideoPlayerController.file(File(project.path));
-      await controller.initialize();
-      await controller.setLooping(false);
-      if (!mounted) {
-        await controller.dispose();
-        return;
-      }
-      setState(() => _player = controller);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _error =
-            'ဒီ Video ကို ဖွင့်မရပါ။ ဖိုင်အမျိုးအစား သို့မဟုတ် Codec ကို စစ်ဆေးပါ။');
-      }
-    }
-  }
-
-  Future<void> _removeProject(_MovieProject project) async {
-    _projects.removeWhere((p) => p.path == project.path);
-    if (_selectedPath == project.path) {
-      final oldPlayer = _player;
-      setState(() {
-        _player = null;
-        _selectedPath = null;
-        _selectedName = null;
-      });
-      await oldPlayer?.dispose();
-    }
     await _saveProjects();
-    if (mounted) setState(() {});
   }
 
-  @override
-  void dispose() {
-    _player?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leadingWidth: 58,
-        leading: Padding(
-          padding: const EdgeInsets.all(9),
-          child: Image.asset('Conerzonelogo.png', fit: BoxFit.contain),
-        ),
-        title: const Text('ConerZone',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        actions: [
-          IconButton(
-            tooltip: 'Settings',
-            onPressed: _showSettings,
-            icon: const Icon(Icons.settings_outlined),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-          children: [
-            Center(
-              child: Image.asset('Conerzonelogo.png',
-                  width: 82, height: 82, fit: BoxFit.contain),
-            ),
-            const SizedBox(height: 14),
-            const Text('Movie Recap Studio',
-                style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Text('သင့်ရဲ့ Movie Recap ဖန်တီးရေး Studio',
-                style: TextStyle(color: Colors.white.withValues(alpha: .65))),
-            const SizedBox(height: 22),
-            _buildImportCard(),
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              _errorMessage(_error!),
-            ],
-            if (_selectedPath != null) ...[
-              const SizedBox(height: 22),
-              _sectionTitle('Video Preview'),
-              const SizedBox(height: 10),
-              _buildPlayer(),
-            ],
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(child: _sectionTitle('Recent Projects')),
-                Text('${_projects.length}',
-                    style: const TextStyle(color: Color(0xFFE4B95F))),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (_loading)
-              const Center(
-                  child: Padding(
-                padding: EdgeInsets.all(22),
-                child: CircularProgressIndicator(),
-              ))
-            else if (_projects.isEmpty)
-              _emptyProjects()
-            else
-              ..._projects.map(_projectTile),
-            const SizedBox(height: 22),
-            _comingSoonCard(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildImportCard() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1C21),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE4B95F).withValues(alpha: .35)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.video_library_outlined,
-              size: 34, color: Color(0xFFE4B95F)),
-          const SizedBox(height: 12),
-          const Text('Movie Video ထည့်သွင်းပါ',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          Text('ဖုန်းထဲရှိ Video ဖိုင်ကို ရွေးချယ်ပြီး Preview ကြည့်နိုင်ပါပြီ။',
-              style: TextStyle(
-                  height: 1.45, color: Colors.white.withValues(alpha: .65))),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _picking ? null : _pickMovie,
-              icon: _picking
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.add),
-              label: Text(_picking ? 'ရွေးချယ်နေသည်...' : 'Choose Movie Video'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text('လက်ရှိအဆင့်တွင် MP4 နှင့် ဖုန်းကဖွင့်နိုင်သော Video များကို စမ်းသုံးပါ။',
-              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: .5))),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPlayer() {
-    final controller = _player;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1C21),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(_selectedName ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 10),
-          AspectRatio(
-            aspectRatio: controller != null && controller.value.isInitialized
-                ? controller.value.aspectRatio
-                : 16 / 9,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: controller != null && controller.value.isInitialized
-                  ? VideoPlayer(controller)
-                  : const ColoredBox(
-                      color: Colors.black,
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-            ),
-          ),
-          if (controller != null && controller.value.isInitialized) ...[
-            VideoProgressIndicator(controller, allowScrubbing: true),
-            Row(
-              children: [
-                IconButton(
-                  onPressed: () => setState(() {
-                    controller.value.isPlaying
-                        ? controller.pause()
-                        : controller.play();
-                  }),
-                  icon: Icon(controller.value.isPlaying
-                      ? Icons.pause_circle
-                      : Icons.play_circle),
-                  iconSize: 34,
-                  color: const Color(0xFFE4B95F),
-                ),
-                Text(_formatDuration(controller.value.position)),
-                const Spacer(),
-                Text(_formatDuration(controller.value.duration)),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _projectTile(_MovieProject project) {
-    final selected = project.path == _selectedPath;
-    return Card(
-      color: const Color(0xFF1A1C21),
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: () => _openProject(project),
-        leading: const CircleAvatar(
-          backgroundColor: Color(0x332EBD85),
-          child: Icon(Icons.movie_outlined, color: Color(0xFFE4B95F)),
-        ),
-        title: Text(project.name,
-            maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(selected ? 'လက်ရှိဖွင့်ထားသည်' : 'Tap to open',
-            style: TextStyle(color: Colors.white.withValues(alpha: .55))),
-        trailing: IconButton(
-          tooltip: 'Remove from list',
-          onPressed: () => _removeProject(project),
-          icon: const Icon(Icons.delete_outline),
-        ),
-      ),
-    );
-  }
-
-  Widget _emptyProjects() {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1A1C21),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Text('Project မရှိသေးပါ။ အပေါ်က Choose Movie Video ကိုနှိပ်ပါ။',
-          style: TextStyle(color: Colors.white.withValues(alpha: .6))),
-    );
-  }
-
-  Widget _comingSoonCard() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF17191D),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withValues(alpha: .08)),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Next development stages',
-              style: TextStyle(fontWeight: FontWeight.bold)),
-          SizedBox(height: 8),
-          _StageRow(label: 'Gemini AI movie analysis', done: false),
-          _StageRow(label: 'Recap script generation', done: false),
-          _StageRow(label: 'Voice and subtitle editor', done: false),
-          _StageRow(label: 'Timeline and MP4 rendering', done: false),
-        ],
-      ),
-    );
-  }
-
-  Widget _sectionTitle(String title) => Text(title,
-      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700));
-
-  Widget _errorMessage(String message) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.red.withValues(alpha: .12),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(message, style: const TextStyle(color: Colors.redAccent)),
-      );
-
-
-  Future<void> _showSettings() async {
+  Future<void> _showApiSettings() async {
     final controller = TextEditingController();
-    String? loadError;
+    String? error;
     try {
       controller.text =
-          await _secureStorage.read(key: _geminiApiKeyStorageKey) ?? '';
+          await _secureStorage.read(key: 'conerzone_gemini_api_key') ?? '';
     } catch (_) {
-      loadError = 'လုံခြုံသော Storage ကို ဖွင့်မရပါ။ App ကို ပြန်ဖွင့်ကြည့်ပါ။';
+      error = 'Secure storage ကို ဖတ်မရပါ။';
     }
-
     if (!mounted) {
       controller.dispose();
       return;
     }
-
-    final messenger = ScaffoldMessenger.of(context);
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        var obscureKey = true;
-        var saving = false;
-        String? error = loadError;
-
-        return StatefulBuilder(
-          builder: (dialogContext, setDialogState) => AlertDialog(
-            title: const Text('Gemini AI Settings'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Gemini API Key',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: controller,
-                    obscureText: obscureKey,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    decoration: InputDecoration(
-                      hintText: 'Paste your Gemini API Key',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        tooltip: obscureKey ? 'Show key' : 'Hide key',
-                        onPressed: () => setDialogState(
-                          () => obscureKey = !obscureKey,
-                        ),
-                        icon: Icon(
-                          obscureKey
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'API Key ကို ဒီဖုန်း၏ လုံခြုံသော Storage ထဲတွင် သိမ်းဆည်းမည်ဖြစ်ပြီး GitHub သို့မဟုတ် Project ဖိုင်ထဲသို့ မထည့်ပါ။',
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: Colors.white.withValues(alpha: .62),
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      error!,
-                      style: const TextStyle(color: Colors.redAccent),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed:
-                    saving ? null : () => Navigator.of(dialogContext).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: saving
-                    ? null
-                    : () async {
-                        final apiKey = controller.text.trim();
-                        if (apiKey.isEmpty) {
-                          setDialogState(
-                            () => error = 'Gemini API Key ထည့်သွင်းပါ။',
-                          );
-                          return;
-                        }
-
-                        setDialogState(() {
-                          saving = true;
-                          error = null;
-                        });
-                        try {
-                          await _secureStorage.write(
-                            key: _geminiApiKeyStorageKey,
-                            value: apiKey,
-                          );
-                          if (!mounted || !dialogContext.mounted) return;
-                          Navigator.of(dialogContext).pop();
-                          messenger.showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Gemini API Key ကို လုံခြုံစွာ သိမ်းဆည်းပြီးပါပြီ။',
-                              ),
-                            ),
-                          );
-                        } catch (_) {
-                          setDialogState(() {
-                            saving = false;
-                            error =
-                                'API Key သိမ်းဆည်းမရပါ။ Android Storage ကို စစ်ဆေးပါ။';
-                          });
-                        }
-                      },
-                child: saving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Save API Key'),
-              ),
-            ],
-          ),
-        );
-      },
+      builder: (dialogContext) => _ApiKeyDialog(
+        controller: controller,
+        initialError: error,
+        onSave: (key) => _secureStorage.write(
+          key: 'conerzone_gemini_api_key',
+          value: key,
+        ),
+      ),
     );
     controller.dispose();
   }
 
-  String _formatDuration(Duration duration) {
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '${duration.inHours > 0 ? '${duration.inHours}:' : ''}$minutes:$seconds';
-  }
-}
-
-class _StageRow extends StatelessWidget {
-  const _StageRow({required this.label, required this.done});
-  final String label;
-  final bool done;
-
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(done ? Icons.check_circle : Icons.radio_button_unchecked,
-              size: 17, color: done ? Colors.green : Colors.white38),
-          const SizedBox(width: 9),
-          Expanded(
-              child: Text(label,
-                  style: TextStyle(color: Colors.white.withValues(alpha: .7)))),
-          Text(done ? 'Done' : 'Next',
-              style: TextStyle(
-                  fontSize: 11,
-                  color: done ? Colors.green : Colors.white38)),
+    final pages = [
+      _HomeTab(
+        importing: _importing,
+        projectCount: _projects.length,
+        error: _error,
+        onImport: _importMovie,
+        onOpenLibrary: () => setState(() => _tab = 1),
+      ),
+      _LibraryTab(
+        loading: _loading,
+        projects: _projects,
+        onRemove: _removeProject,
+        onImport: _importMovie,
+      ),
+      const _ToolsTab(),
+      _SettingsTab(onOpenApiSettings: _showApiSettings),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 18,
+        title: Row(
+          children: [
+            Image.asset('Conerzonelogo.png', width: 34, height: 34),
+            const SizedBox(width: 10),
+            const Text('ConerZone',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Gemini settings',
+            onPressed: _showApiSettings,
+            icon: const Icon(Icons.tune_rounded),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: SafeArea(child: IndexedStack(index: _tab, children: pages)),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (value) => setState(() => _tab = value),
+        backgroundColor: panel,
+        indicatorColor: accent.withValues(alpha: .16),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.dashboard_outlined),
+            selectedIcon: Icon(Icons.dashboard_rounded),
+            label: 'Studio',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.video_library_outlined),
+            selectedIcon: Icon(Icons.video_library_rounded),
+            label: 'Projects',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.auto_awesome_outlined),
+            selectedIcon: Icon(Icons.auto_awesome),
+            label: 'Tools',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings),
+            label: 'Settings',
+          ),
         ],
       ),
     );
   }
+}
+
+class _HomeTab extends StatelessWidget {
+  const _HomeTab({
+    required this.importing,
+    required this.projectCount,
+    required this.error,
+    required this.onImport,
+    required this.onOpenLibrary,
+  });
+
+  final bool importing;
+  final int projectCount;
+  final String? error;
+  final VoidCallback onImport;
+  final VoidCallback onOpenLibrary;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+        children: [
+          const Text('Movie Recap Studio',
+              style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text('Turn a movie into a story worth watching.',
+              style: TextStyle(color: muted, fontSize: 14)),
+          const SizedBox(height: 22),
+          _CreateCard(importing: importing, onImport: onImport),
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(error!, style: const TextStyle(color: Colors.redAccent)),
+          ],
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Your workspace',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              TextButton(onPressed: onOpenLibrary, child: const Text('View all')),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _StatCard(
+                  icon: Icons.movie_creation_outlined,
+                  label: 'Projects',
+                  value: projectCount.toString(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: _StatCard(
+                  icon: Icons.auto_awesome,
+                  label: 'AI Engine',
+                  value: 'Gemini',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          const Text('Recap workflow',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 12),
+          const _WorkflowStep(
+            number: '01',
+            title: 'Import movie',
+            subtitle: 'Choose a video from your phone.',
+            icon: Icons.video_file_outlined,
+            active: true,
+          ),
+          const _WorkflowStep(
+            number: '02',
+            title: 'Transcribe & understand',
+            subtitle: 'Extract dialogue and analyze the story.',
+            icon: Icons.graphic_eq_rounded,
+          ),
+          const _WorkflowStep(
+            number: '03',
+            title: 'Generate Burmese recap',
+            subtitle: 'Create a narration script and voiceover.',
+            icon: Icons.record_voice_over_outlined,
+          ),
+          const _WorkflowStep(
+            number: '04',
+            title: 'Edit & export',
+            subtitle: 'Sync subtitles, voice and video into MP4.',
+            icon: Icons.movie_filter_outlined,
+            last: true,
+          ),
+        ],
+      );
+}
+
+class _CreateCard extends StatelessWidget {
+  const _CreateCard({required this.importing, required this.onImport});
+  final bool importing;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF173E35), Color(0xFF17242A)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: accent.withValues(alpha: .25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.movie_creation_rounded, color: accent, size: 28),
+                Spacer(),
+                Text('NEW PROJECT',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.5,
+                    )),
+              ],
+            ),
+            const SizedBox(height: 18),
+            const Text('Create a movie recap',
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 7),
+            const Text(
+              'Import your movie and start building a recap with AI assistance.',
+              style: TextStyle(color: Color(0xFFB8C7C3), height: 1.45),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: importing ? null : onImport,
+                icon: importing
+                    ? const SizedBox(
+                        width: 17,
+                        height: 17,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_rounded),
+                label: Text(importing ? 'Importing...' : 'Choose Movie Video'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: const Color(0xFF062019),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.icon, required this.label, required this.value});
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+          color: panel,
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: Colors.white.withValues(alpha: .05)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: accent, size: 21),
+            const SizedBox(height: 13),
+            Text(value,
+                style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 3),
+            Text(label, style: const TextStyle(color: muted, fontSize: 12)),
+          ],
+        ),
+      );
+}
+
+class _WorkflowStep extends StatelessWidget {
+  const _WorkflowStep({
+    required this.number,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.active = false,
+    this.last = false,
+  });
+
+  final String number;
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool active;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 44,
+            child: Column(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: active ? accent.withValues(alpha: .15) : panel,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: active ? accent.withValues(alpha: .6) : Colors.white12,
+                    ),
+                  ),
+                  child: Icon(icon, size: 19, color: active ? accent : muted),
+                ),
+                if (!last)
+                  Container(width: 1, height: 39, color: Colors.white12),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 17),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('$number  $title',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text(subtitle,
+                      style: const TextStyle(color: muted, fontSize: 12)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+}
+
+class _LibraryTab extends StatelessWidget {
+  const _LibraryTab({
+    required this.loading,
+    required this.projects,
+    required this.onRemove,
+    required this.onImport,
+  });
+
+  final bool loading;
+  final List<MovieProject> projects;
+  final ValueChanged<MovieProject> onRemove;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Text('My Projects',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text('Your imported movies and recap projects.',
+              style: TextStyle(color: muted)),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: onImport,
+            icon: const Icon(Icons.add),
+            label: const Text('Import movie'),
+          ),
+          const SizedBox(height: 18),
+          if (loading)
+            const Center(child: CircularProgressIndicator())
+          else if (projects.isEmpty)
+            const _EmptyState(
+              icon: Icons.video_library_outlined,
+              title: 'No projects yet',
+              subtitle: 'Import a movie to start your first recap.',
+            )
+          else
+            ...projects.map(
+              (project) => Container(
+                margin: const EdgeInsets.only(bottom: 9),
+                decoration: BoxDecoration(
+                    color: panel, borderRadius: BorderRadius.circular(15)),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0x263FD5A0),
+                    child: Icon(Icons.movie_outlined, color: accent),
+                  ),
+                  title: Text(project.name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: const Text('Imported video',
+                      style: TextStyle(color: muted)),
+                  trailing: IconButton(
+                    tooltip: 'Remove project',
+                    onPressed: () => onRemove(project),
+                    icon: const Icon(Icons.delete_outline, color: muted),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+}
+
+class _ToolsTab extends StatelessWidget {
+  const _ToolsTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final tools = <List<Object>>[
+      [Icons.graphic_eq_rounded, 'Audio transcription', 'Speech recognition with timestamps'],
+      [Icons.auto_awesome, 'AI recap writer', 'Turn the movie story into Burmese narration'],
+      [Icons.record_voice_over_outlined, 'Burmese voice studio', 'Offline voice generation and controls'],
+      [Icons.subtitles_outlined, 'Subtitle editor', 'Edit captions, style and timing'],
+      [Icons.movie_filter_outlined, 'Video renderer', 'Combine video, voice and subtitles'],
+      [Icons.image_outlined, 'Thumbnail & clips', 'Prepare cover images and short clips'],
+    ];
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const Text('Studio Tools',
+            style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 6),
+        const Text('Tools in the recap production workflow.',
+            style: TextStyle(color: muted)),
+        const SizedBox(height: 18),
+        ...tools.map(
+          (tool) => Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(
+                color: panel, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              children: [
+                Container(
+                  width: 43,
+                  height: 43,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(tool[0] as IconData, color: accent),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(tool[1] as String,
+                          style: const TextStyle(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 4),
+                      Text(tool[2] as String,
+                          style: const TextStyle(color: muted, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                const Text('Planned',
+                    style: TextStyle(color: muted, fontSize: 11)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsTab extends StatelessWidget {
+  const _SettingsTab({required this.onOpenApiSettings});
+  final VoidCallback onOpenApiSettings;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const Text('Settings',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 6),
+          const Text('Configure AI services and app preferences.',
+              style: TextStyle(color: muted)),
+          const SizedBox(height: 20),
+          _SettingsTile(
+            icon: Icons.key_rounded,
+            title: 'Gemini API Key',
+            subtitle: 'Securely store your own API key on this device.',
+            onTap: onOpenApiSettings,
+          ),
+          const _SettingsTile(
+            icon: Icons.cloud_download_outlined,
+            title: 'Offline voice model',
+            subtitle: 'Nara ONNX model setup will be added in a later stage.',
+          ),
+          const _SettingsTile(
+            icon: Icons.storage_outlined,
+            title: 'Local project storage',
+            subtitle: 'Movie files are stored in app-private storage.',
+          ),
+          const SizedBox(height: 24),
+          Center(
+            child: Column(
+              children: [
+                Image.asset('Conerzonelogo.png', width: 64, height: 64),
+                const SizedBox(height: 8),
+                const Text('ConerZone Movie Recap Studio',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 3),
+                const Text('Android Edition · Rebuild',
+                    style: TextStyle(color: muted, fontSize: 12)),
+              ],
+            ),
+          ),
+        ],
+      );
+}
+
+class _SettingsTile extends StatelessWidget {
+  const _SettingsTile({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        decoration: BoxDecoration(
+            color: panel, borderRadius: BorderRadius.circular(15)),
+        child: ListTile(
+          onTap: onTap,
+          leading: Icon(icon, color: accent),
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(subtitle,
+              style: const TextStyle(color: muted, fontSize: 12)),
+          trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+        ),
+      );
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 54),
+        child: Column(
+          children: [
+            Icon(icon, size: 48, color: muted),
+            const SizedBox(height: 14),
+            Text(title,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(subtitle,
+                style: const TextStyle(color: muted),
+                textAlign: TextAlign.center),
+          ],
+        ),
+      );
+}
+
+class _ApiKeyDialog extends StatefulWidget {
+  const _ApiKeyDialog({
+    required this.controller,
+    required this.initialError,
+    required this.onSave,
+  });
+
+  final TextEditingController controller;
+  final String? initialError;
+  final Future<void> Function(String key) onSave;
+
+  @override
+  State<_ApiKeyDialog> createState() => _ApiKeyDialogState();
+}
+
+class _ApiKeyDialogState extends State<_ApiKeyDialog> {
+  bool _obscure = true;
+  bool _saving = false;
+  late String? _error = widget.initialError;
+
+  Future<void> _save() async {
+    final key = widget.controller.text.trim();
+    if (key.isEmpty) {
+      setState(() => _error = 'Gemini API Key ထည့်သွင်းပါ။');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(key);
+      if (mounted) Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'API Key ကို သိမ်းဆည်းမရပါ။';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Gemini AI Settings'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: widget.controller,
+              obscureText: _obscure,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                hintText: 'Paste Gemini API Key',
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Your key stays in Android secure storage and is not committed to GitHub.',
+              style: TextStyle(color: muted, fontSize: 12),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox(
+                    width: 17,
+                    height: 17,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Save'),
+          ),
+        ],
+      );
 }
