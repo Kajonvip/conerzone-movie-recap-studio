@@ -34,6 +34,7 @@ class ApiKeyVault(context: Context) {
         val encoded = prefs.getString(name, null) ?: return ""
         return try {
             val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+            require(bytes.size > 12) { "Encrypted API key data is incomplete." }
             val iv = bytes.copyOfRange(0, 12)
             val payload = bytes.copyOfRange(12, bytes.size)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

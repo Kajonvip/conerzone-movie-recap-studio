@@ -4,7 +4,6 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 
 object AiServices {
     fun transcribe(audioFile: File, apiKey: String, onProgress: (String) -> Unit): String {
@@ -74,9 +73,8 @@ object AiServices {
             .put("contents", org.json.JSONArray().put(JSONObject().put("parts",
                 org.json.JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("temperature", 0.65).put("maxOutputTokens", 8192))
-        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" +
-            URLEncoder.encode(apiKey, "UTF-8")
-        val response = request(endpoint, null, "POST", body.toString())
+        val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        val response = request(endpoint, apiKey, "POST", body.toString(), "x-goog-api-key")
         val candidates = JSONObject(response).optJSONArray("candidates")
             ?: error("Gemini မှ Recap မရရှိပါ။")
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
@@ -88,13 +86,19 @@ object AiServices {
         return output
     }
 
-    private fun request(url: String, apiKey: String?, method: String, body: String? = null): String {
+    private fun request(
+        url: String,
+        apiKey: String?,
+        method: String,
+        body: String? = null,
+        apiKeyHeader: String = "authorization"
+    ): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.requestMethod = method
         connection.connectTimeout = 30_000
         connection.readTimeout = 120_000
         connection.setRequestProperty("content-type", "application/json")
-        if (apiKey != null) connection.setRequestProperty("authorization", apiKey)
+        if (apiKey != null) connection.setRequestProperty(apiKeyHeader, apiKey)
         if (body != null) {
             connection.doOutput = true
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body) }

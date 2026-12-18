@@ -153,7 +153,9 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     busy = true; taskStatus = "AssemblyAI Transcription လုပ်နေသည်..."
                     try {
                         val transcript = withContext(Dispatchers.IO) {
-                            AiServices.transcribe(File(current.audioPath), key) { }
+                            AiServices.transcribe(File(current.audioPath), key) { status ->
+                                scope.launch { taskStatus = status }
+                            }
                         }
                         val updated = current.copy(transcriptText = transcript, recapText = null)
                         withContext(Dispatchers.IO) { store.save(updated) }
