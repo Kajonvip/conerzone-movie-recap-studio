@@ -173,7 +173,9 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     busy = true; taskStatus = "Gemini မြန်မာ Recap ရေးသားနေသည်..."
                     try {
                         val recap = withContext(Dispatchers.IO) {
-                            AiServices.generateMyanmarRecap(current.transcriptText, key)
+                            AiServices.generateMyanmarRecap(current.transcriptText, key) { status ->
+                                scope.launch { taskStatus = status }
+                            }
                         }
                         val updated = current.copy(recapText = recap)
                         withContext(Dispatchers.IO) { store.save(updated) }

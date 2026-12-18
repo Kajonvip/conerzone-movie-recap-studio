@@ -51,38 +51,88 @@ object AiServices {
         }
     }
 
-    fun generateMyanmarRecap(transcript: String, apiKey: String): String {
+    fun generateMyanmarRecap(
+        transcript: String,
+        apiKey: String,
+        onProgress: (String) -> Unit = {}
+    ): String {
         require(transcript.isNotBlank()) { "Transcript မရှိသေးပါ။" }
-        val prompt = """
+        val chunks = splitTranscript(transcript, 10_000)
+        val summaries = ArrayList<String>(chunks.size)
+        chunks.forEachIndexed { index, chunk ->
+            onProgress("Gemini က ဇာတ်လမ်းအပိုင်း ${index + 1}/${chunks.size} ကို အကျဉ်းချုပ်နေသည်...")
+            val prompt = """
+                You are preparing chronological notes for a Burmese movie recap.
+                Summarize ONLY the events in this transcript segment in natural Burmese.
+                Keep character names, important actions, causes and consequences.
+                Do not invent events or conclusions. Do not add an introduction or ending.
+                Preserve the order of events. This is segment ${index + 1} of ${chunks.size}.
+
+                TRANSCRIPT SEGMENT:
+                $chunk
+            """.trimIndent()
+            summaries += generateGeminiText(prompt, apiKey, 2500)
+        }
+        onProgress("ဇာတ်လမ်းအပိုင်းများကို ပေါင်းစပ်ပြီး မြန်မာ Recap ရေးသားနေသည်...")
+        val combinedNotes = summaries.mapIndexed { index, summary ->
+            "ဇာတ်လမ်းအပိုင်း ${index + 1}:\n$summary"
+        }.joinToString("\n\n")
+        val finalPrompt = """
             You are a professional movie recap scriptwriter for a Burmese-speaking audience.
-            Rewrite the following movie dialogue transcript as a clear, engaging, natural Burmese (Myanmar) movie recap narration.
+            Turn the following chronological story notes into one complete, engaging Burmese voice-over script.
             Requirements:
-            - Use fluent spoken Burmese suitable for voice-over.
-            - Follow the events in the transcript's order.
-            - Explain character actions and motivations only when supported by the transcript.
-            - Do not invent scenes, names, facts, or an ending that is not present.
-            - Avoid translating every dialogue line literally; tell the story smoothly.
-            - Use short paragraphs and natural transitions.
-            - Start with an engaging hook, then narrate the story.
+            - Preserve the original event order and continuity between segments.
+            - Use fluent, natural spoken Burmese suitable for narration.
+            - Explain motivations only when supported by the notes.
+            - Do not invent scenes, names, facts, or an ending.
+            - Remove repeated information caused by segment summaries.
+            - Use short paragraphs and smooth transitions.
+            - Start with an engaging hook and finish only with the ending supported by the notes.
             - Output only the Burmese recap script, without analysis or markdown headings.
 
-            TRANSCRIPT:
-            $transcript
+            CHRONOLOGICAL STORY NOTES:
+            $combinedNotes
         """.trimIndent()
+        return generateGeminiText(finalPrompt, apiKey, 8192)
+    }
+
+    private fun splitTranscript(text: String, maxChars: Int): List<String> {
+        val result = ArrayList<String>()
+        var start = 0
+        while (start < text.length) {
+            var end = (start + maxChars).coerceAtMost(text.length)
+            if (end < text.length) {
+                val newline = text.lastIndexOf('\n', end)
+                val sentence = text.lastIndexOfAny(charArrayOf('။', '.', '!', '?'), end)
+                val boundary = maxOf(newline, sentence)
+                if (boundary > start + maxChars / 2) end = boundary + 1
+                else {
+                    val space = text.lastIndexOf(' ', end)
+                    if (space > start + maxChars / 2) end = space
+                }
+            }
+            result += text.substring(start, end).trim()
+            start = end
+            while (start < text.length && text[start].isWhitespace()) start++
+        }
+        return result.filter { it.isNotBlank() }
+    }
+
+    private fun generateGeminiText(prompt: String, apiKey: String, maxOutputTokens: Int): String {
         val body = JSONObject()
             .put("contents", org.json.JSONArray().put(JSONObject().put("parts",
                 org.json.JSONArray().put(JSONObject().put("text", prompt)))))
-            .put("generationConfig", JSONObject().put("temperature", 0.65).put("maxOutputTokens", 8192))
+            .put("generationConfig", JSONObject().put("temperature", 0.55).put("maxOutputTokens", maxOutputTokens))
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
         val response = request(endpoint, apiKey, "POST", body.toString(), "x-goog-api-key")
         val candidates = JSONObject(response).optJSONArray("candidates")
-            ?: error("Gemini မှ Recap မရရှိပါ။")
+            ?: error("Gemini မှ စာသားမရရှိပါ။")
         val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             ?: error("Gemini Response ပုံစံ မမှန်ပါ။")
         val output = buildString {
             for (i in 0 until parts.length()) append(parts.optJSONObject(i)?.optString("text").orEmpty())
         }.trim()
-        check(output.isNotBlank()) { "Gemini က Recap စာသားမပြန်ပေးပါ။" }
+        check(output.isNotBlank()) { "Gemini က စာသားမပြန်ပေးပါ။" }
         return output
     }
 
