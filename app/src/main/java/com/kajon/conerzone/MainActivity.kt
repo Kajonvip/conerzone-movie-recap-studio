@@ -1,10 +1,6 @@
 package com.kajon.conerzone
 
 import android.content.Context
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -33,11 +29,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.Transformer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -88,6 +93,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (Uri) -> MovieProject) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val projects = remember { mutableStateListOf<MovieProject>() }
     var selectedTab by remember { mutableStateOf("Home") }
@@ -136,13 +142,14 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                 if (!busy) scope.launch {
                     busy = true
                     try {
-                        val audio = withContext(Dispatchers.IO) { extractAacAudio(current.videoPath) }
+                        taskStatus = "Media3 ဖြင့် Audio ကို AAC ပြောင်းနေသည်..."
+                        val audio = extractAudioAsAac(context, current.videoPath)
                         val updated = current.copy(audioPath = audio)
                         withContext(Dispatchers.IO) { store.save(updated) }
                         val index = projects.indexOfFirst { it.id == updated.id }
                         if (index >= 0) projects[index] = updated
                         selectedProject = updated
-                        message = "Audio ကို M4A ဖိုင်အဖြစ် ထုတ်ယူပြီးပါပြီ။"
+                        message = "Audio ကို AAC/M4A ဖိုင်အဖြစ် ပြောင်းထုတ်ပြီးပါပြီ။"
                     } catch (e: Exception) { message = e.message ?: "Audio ထုတ်ယူမရပါ။" }
                     finally { busy = false; taskStatus = "" }
                 }
@@ -234,7 +241,7 @@ private fun HomeScreen(projects: List<MovieProject>, modifier: Modifier, busy: B
                 WorkflowStep("05", "Export video", "နောက်ဆုံး MP4 ဖိုင်ထုတ်ရန်", false)
             }
         }
-        item { Text("လက်ရှိအဆင့်တွင် Video Preview၊ Project History နှင့် AAC Audio Extraction ကို ထည့်သွင်းထားသည်။", color = Muted, fontSize = 11.sp) }
+        item { Text("လက်ရှိအဆင့်တွင် Video Preview၊ Project History နှင့် Media3 Audio Conversion ကို ထည့်သွင်းထားသည်။", color = Muted, fontSize = 11.sp) }
     }
 }
 
@@ -269,17 +276,17 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
             color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Text("AUDIO EXTRACTION", color = Color.White, fontWeight = FontWeight.Bold)
-        Text(if (project.audioPath == null) "AAC audio ကို M4A ဖိုင်အဖြစ် ထုတ်ယူပါ။"
+        Text(if (project.audioPath == null) "Video ထဲက Audio ကို AAC/M4A အဖြစ် ပြောင်းထုတ်ပါ။"
             else "Extracted: ${File(project.audioPath).name}", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
         Button(onClick = onExtract, enabled = !busy && project.audioPath == null,
             modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-            else Text(if (project.audioPath == null) "Extract Audio (M4A)" else "Audio Extracted")
+            else Text(if (project.audioPath == null) "Convert Audio to M4A" else "Audio Extracted")
         }
         Spacer(Modifier.height(12.dp))
-        Text("မှတ်ချက် - လက်ရှိ Extractor သည် AAC Audio track ပါသော video များကိုသာ ထောက်ပံ့သည်။",
+        Text("Media3 Transformer က ဖတ်နိုင်သော Audio Codec များကို AAC အဖြစ် ပြောင်းပေးသည်။ Device Codec ပံ့ပိုးမှုအပေါ် မူတည်သည်။",
             color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(22.dp))
         Text("03 · TRANSCRIPTION", color = Color.White, fontWeight = FontWeight.Bold)
@@ -430,54 +437,48 @@ private class ProjectStore(context: Context) {
     }
 }
 
-private fun extractAacAudio(videoPath: String): String {
-    val source = File(videoPath)
-    check(source.exists()) { "မူရင်း Video ဖိုင်ကို ရှာမတွေ့ပါ။" }
-    val extractor = MediaExtractor()
-    var muxer: MediaMuxer? = null
-    var started = false
-    val output = File(source.parentFile, source.nameWithoutExtension + "_audio.m4a")
-    try {
-        extractor.setDataSource(source.absolutePath)
-        var audioTrack = -1
-        var audioFormat: MediaFormat? = null
-        for (i in 0 until extractor.trackCount) {
-            val format = extractor.getTrackFormat(i)
-            if (format.getString(MediaFormat.KEY_MIME) == "audio/mp4a-latm") {
-                audioTrack = i; audioFormat = format; break
-            }
+private suspend fun extractAudioAsAac(context: Context, videoPath: String): String =
+    suspendCancellableCoroutine { continuation ->
+        val source = File(videoPath)
+        if (!source.exists()) {
+            continuation.resumeWithException(IllegalStateException("မူရင်း Video ဖိုင်ကို ရှာမတွေ့ပါ။"))
+            return@suspendCancellableCoroutine
         }
-        check(audioTrack >= 0 && audioFormat != null) {
-            "AAC Audio track မတွေ့ပါ။ လက်ရှိအဆင့်တွင် AAC ပါသော video ကိုသာ ထောက်ပံ့ပါတယ်။"
-        }
-        extractor.selectTrack(audioTrack)
+        val output = File(source.parentFile, source.nameWithoutExtension + "_audio.m4a")
         if (output.exists()) output.delete()
-        muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val outputTrack = muxer.addTrack(audioFormat)
-        muxer.start(); started = true
-        val maxSize = if (audioFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE))
-            audioFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024) else 1024 * 1024
-        val buffer = java.nio.ByteBuffer.allocateDirect(maxSize)
-        val info = MediaCodec.BufferInfo()
-        while (true) {
-            buffer.clear()
-            val size = extractor.readSampleData(buffer, 0)
-            if (size < 0) break
-            info.offset = 0; info.size = size
-            info.presentationTimeUs = extractor.sampleTime
-            info.flags = extractor.sampleFlags
-            muxer.writeSampleData(outputTrack, buffer, info)
-            extractor.advance()
+        try {
+            val input = MediaItem.fromUri(Uri.fromFile(source))
+            val audioOnly = EditedMediaItem.Builder(input).setRemoveVideo(true).build()
+            val transformer = Transformer.Builder(context)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                        if (!continuation.isActive) return
+                        if (output.exists() && output.length() > 0L) {
+                            continuation.resume(output.absolutePath)
+                        } else {
+                            continuation.resumeWithException(
+                                IllegalStateException("Audio ဖိုင်ထုတ်ယူမှု မအောင်မြင်ပါ။")
+                            )
+                        }
+                    }
+
+                    override fun onError(
+                        composition: Composition,
+                        exportResult: ExportResult,
+                        exportException: ExportException
+                    ) {
+                        if (continuation.isActive) {
+                            continuation.resumeWithException(
+                                IllegalStateException("Audio ပြောင်းလဲမှု မအောင်မြင်ပါ: ${exportException.message}", exportException)
+                            )
+                        }
+                    }
+                })
+                .build()
+            transformer.start(audioOnly, output.absolutePath)
+        } catch (error: Exception) {
+            output.delete()
+            if (continuation.isActive) continuation.resumeWithException(error)
         }
-        muxer.stop(); started = false
-        check(output.exists() && output.length() > 0) { "Audio ဖိုင်ထုတ်ယူမှု မအောင်မြင်ပါ။" }
-        return output.absolutePath
-    } catch (e: Exception) {
-        output.delete()
-        throw e
-    } finally {
-        if (started) try { muxer?.stop() } catch (_: Exception) {}
-        try { muxer?.release() } catch (_: Exception) {}
-        extractor.release()
     }
-}

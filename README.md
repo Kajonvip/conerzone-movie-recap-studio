@@ -20,3 +20,9 @@ Native Android movie recap application built with Kotlin and Jetpack Compose.
 
 ## Build
 GitHub Actions builds the debug APK using Java 17 and Gradle 8.11.1.
+
+
+### Audio conversion
+- Uses AndroidX Media3 Transformer to remove the video track and export audio as AAC in an M4A container.
+- Media3 decodes supported input audio formats and encodes AAC; actual input support depends on the Android device's available decoders and the input container.
+- This does not guarantee support for every codec or damaged/unsupported media file.
