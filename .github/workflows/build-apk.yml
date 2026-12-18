@@ -30,12 +30,17 @@ jobs:
         run: |
           flutter create --platforms=android --project-name conerzone_movie_recap_studio .
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+          # flutter create can regenerate the default test file; restore our maintained test.
+          git checkout -- test
 
       - name: Get dependencies
         run: flutter pub get
 
       - name: Analyze Flutter source
         run: flutter analyze
+
+      - name: Run Flutter widget tests
+        run: flutter test
 
       - name: Set Android plugin compile SDK
         run: |
