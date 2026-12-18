@@ -37,7 +37,12 @@ jobs:
         run: |
           find "$HOME/.pub-cache/hosted/pub.dev" -type f \( -name build.gradle -o -name build.gradle.kts \) -path '*/android/*' -print0 | xargs -0 -r sed -i -E \
             -e 's/compileSdkVersion[[:space:]]+flutter\.compileSdkVersion/compileSdkVersion 36/g' \
-            -e 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/g'
+            -e 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/g' \
+            -e 's/compileSdkVersion[[:space:]]+[0-9]+/compileSdkVersion 36/g' \
+            -e 's/compileSdk[[:space:]]*=[[:space:]]*[0-9]+/compileSdk = 36/g' \
+            -e 's/compileSdk[[:space:]]+[0-9]+/compileSdk 36/g'
+          echo "Plugin Android compileSdk declarations after patch:"
+          grep -RInE 'compileSdk(Version)?[[:space:]]*(=|[0-9])' "$HOME/.pub-cache/hosted/pub.dev"/*/android/build.gradle* 2>/dev/null || true
 
       - name: Generate Android launcher icon
         run: dart run flutter_launcher_icons
