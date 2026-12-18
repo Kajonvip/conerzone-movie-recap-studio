@@ -531,7 +531,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
                             key: _geminiApiKeyStorageKey,
                             value: apiKey,
                           );
-                          if (!mounted) return;
+                          if (!mounted || !dialogContext.mounted) return;
                           Navigator.of(dialogContext).pop();
                           messenger.showSnackBar(
                             const SnackBar(
@@ -562,21 +562,6 @@ class _StudioHomePageState extends State<StudioHomePage> {
       },
     );
     controller.dispose();
-  }
-
-  void _showInfo(String title, String message) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('OK')),
-        ],
-      ),
-    );
   }
 
   String _formatDuration(Duration duration) {
