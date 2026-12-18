@@ -3,12 +3,21 @@ name: Build ConerZone Android APK
 on:
   workflow_dispatch:
   push:
+    branches: [main, rebuild/recap-inspired]
+    paths:
+      - 'lib/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-apk.yml'
+      - 'README.md'
+  pull_request:
     branches: [main]
     paths:
       - 'lib/**'
       - 'test/**'
       - 'pubspec.yaml'
       - '.github/workflows/build-apk.yml'
+      - 'README.md'
 
 permissions:
   contents: read
@@ -30,7 +39,6 @@ jobs:
         run: |
           flutter create --platforms=android --project-name conerzone_movie_recap_studio .
           sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
-          # flutter create can regenerate the default test file; restore our maintained test.
           git checkout -- test
 
       - name: Get dependencies
