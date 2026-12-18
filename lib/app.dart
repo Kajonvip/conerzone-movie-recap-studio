@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
@@ -56,6 +57,8 @@ class StudioHomePage extends StatefulWidget {
 
 class _StudioHomePageState extends State<StudioHomePage> {
   static const _storageKey = 'conerzone_movie_projects';
+  static const _geminiApiKeyStorageKey = 'conerzone_gemini_api_key';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
   final List<_MovieProject> _projects = [];
   VideoPlayerController? _player;
   String? _selectedPath;
@@ -196,7 +199,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
         actions: [
           IconButton(
             tooltip: 'Settings',
-            onPressed: () => _showInfo('Settings', 'နောက်အဆင့်တွင် ထည့်သွင်းပါမည်။'),
+            onPressed: _showSettings,
             icon: const Icon(Icons.settings_outlined),
           ),
         ],
@@ -423,6 +426,143 @@ class _StudioHomePageState extends State<StudioHomePage> {
         ),
         child: Text(message, style: const TextStyle(color: Colors.redAccent)),
       );
+
+
+  Future<void> _showSettings() async {
+    final controller = TextEditingController();
+    String? loadError;
+    try {
+      controller.text =
+          await _secureStorage.read(key: _geminiApiKeyStorageKey) ?? '';
+    } catch (_) {
+      loadError = 'လုံခြုံသော Storage ကို ဖွင့်မရပါ။ App ကို ပြန်ဖွင့်ကြည့်ပါ။';
+    }
+
+    if (!mounted) {
+      controller.dispose();
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        var obscureKey = true;
+        var saving = false;
+        String? error = loadError;
+
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            title: const Text('Gemini AI Settings'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Gemini API Key',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: controller,
+                    obscureText: obscureKey,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      hintText: 'Paste your Gemini API Key',
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        tooltip: obscureKey ? 'Show key' : 'Hide key',
+                        onPressed: () => setDialogState(
+                          () => obscureKey = !obscureKey,
+                        ),
+                        icon: Icon(
+                          obscureKey
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'API Key ကို ဒီဖုန်း၏ လုံခြုံသော Storage ထဲတွင် သိမ်းဆည်းမည်ဖြစ်ပြီး GitHub သို့မဟုတ် Project ဖိုင်ထဲသို့ မထည့်ပါ။',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.4,
+                      color: Colors.white.withValues(alpha: .62),
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: const TextStyle(color: Colors.redAccent),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed:
+                    saving ? null : () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final apiKey = controller.text.trim();
+                        if (apiKey.isEmpty) {
+                          setDialogState(
+                            () => error = 'Gemini API Key ထည့်သွင်းပါ။',
+                          );
+                          return;
+                        }
+
+                        setDialogState(() {
+                          saving = true;
+                          error = null;
+                        });
+                        try {
+                          await _secureStorage.write(
+                            key: _geminiApiKeyStorageKey,
+                            value: apiKey,
+                          );
+                          if (!mounted) return;
+                          Navigator.of(dialogContext).pop();
+                          messenger.showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Gemini API Key ကို လုံခြုံစွာ သိမ်းဆည်းပြီးပါပြီ။',
+                              ),
+                            ),
+                          );
+                        } catch (_) {
+                          setDialogState(() {
+                            saving = false;
+                            error =
+                                'API Key သိမ်းဆည်းမရပါ။ Android Storage ကို စစ်ဆေးပါ။';
+                          });
+                        }
+                      },
+                child: saving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Save API Key'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    controller.dispose();
+  }
 
   void _showInfo(String title, String message) {
     showDialog<void>(

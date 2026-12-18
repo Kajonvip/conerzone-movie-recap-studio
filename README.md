@@ -18,11 +18,12 @@ The target architecture is **AI + Offline Hybrid**:
 - Copy selected videos into app-owned documents storage.
 - Basic video preview with play/pause and seek controls.
 - Recent-project list persisted with SharedPreferences.
+- Gemini API key entry in Settings, stored with Android secure storage.
 - GitHub Actions workflow for static analysis, widget tests, and release APK generation.
 
 ## Not implemented yet
 
-- Gemini movie analysis and recap-script generation.
+- Gemini movie-file analysis and recap-script generation (secure API key settings are in place; AI requests are the next implementation step).
 - Automatic scene selection.
 - Burmese text-to-speech and voice controls.
 - Subtitle editing and SRT export.
