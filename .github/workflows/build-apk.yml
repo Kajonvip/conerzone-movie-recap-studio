@@ -26,7 +26,9 @@ jobs:
           cache: true
 
       - name: Generate Android platform files
-        run: flutter create --platforms=android --project-name conerzone_movie_recap_studio .
+        run: |
+          flutter create --platforms=android --project-name conerzone_movie_recap_studio .
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
 
       - name: Get dependencies
         run: flutter pub get
