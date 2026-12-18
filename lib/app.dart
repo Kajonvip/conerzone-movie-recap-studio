@@ -126,7 +126,9 @@ class _StudioHomePageState extends State<StudioHomePage> {
       await _saveProjects();
       await _openProject(project);
     } catch (e) {
-      setState(() => _error = 'Video ရွေးချယ်ရာတွင် ပြဿနာရှိသည်: $e');
+      if (mounted) {
+        setState(() => _error = 'Video ရွေးချယ်ရာတွင် ပြဿနာရှိသည်: $e');
+      }
     } finally {
       if (mounted) setState(() => _picking = false);
     }
@@ -212,7 +214,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
                 style: TextStyle(fontSize: 25, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
             Text('သင့်ရဲ့ Movie Recap ဖန်တီးရေး Studio',
-                style: TextStyle(color: Colors.white.withOpacity(.65))),
+                style: TextStyle(color: Colors.white.withValues(alpha: .65))),
             const SizedBox(height: 22),
             _buildImportCard(),
             if (_error != null) ...[
@@ -258,7 +260,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       decoration: BoxDecoration(
         color: const Color(0xFF1A1C21),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE4B95F).withOpacity(.35)),
+        border: Border.all(color: const Color(0xFFE4B95F).withValues(alpha: .35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -271,7 +273,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
           const SizedBox(height: 6),
           Text('ဖုန်းထဲရှိ Video ဖိုင်ကို ရွေးချယ်ပြီး Preview ကြည့်နိုင်ပါပြီ။',
               style: TextStyle(
-                  height: 1.45, color: Colors.white.withOpacity(.65))),
+                  height: 1.45, color: Colors.white.withValues(alpha: .65))),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -288,7 +290,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
           ),
           const SizedBox(height: 8),
           Text('လက်ရှိအဆင့်တွင် MP4 နှင့် ဖုန်းကဖွင့်နိုင်သော Video များကို စမ်းသုံးပါ။',
-              style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(.5))),
+              style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: .5))),
         ],
       ),
     );
@@ -365,7 +367,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
         title: Text(project.name,
             maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(selected ? 'လက်ရှိဖွင့်ထားသည်' : 'Tap to open',
-            style: TextStyle(color: Colors.white.withOpacity(.55))),
+            style: TextStyle(color: Colors.white.withValues(alpha: .55))),
         trailing: IconButton(
           tooltip: 'Remove from list',
           onPressed: () => _removeProject(project),
@@ -383,7 +385,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
         borderRadius: BorderRadius.circular(14),
       ),
       child: Text('Project မရှိသေးပါ။ အပေါ်က Choose Movie Video ကိုနှိပ်ပါ။',
-          style: TextStyle(color: Colors.white.withOpacity(.6))),
+          style: TextStyle(color: Colors.white.withValues(alpha: .6))),
     );
   }
 
@@ -393,7 +395,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
       decoration: BoxDecoration(
         color: const Color(0xFF17191D),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(.08)),
+        border: Border.all(color: Colors.white.withValues(alpha: .08)),
       ),
       child: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -416,7 +418,7 @@ class _StudioHomePageState extends State<StudioHomePage> {
   Widget _errorMessage(String message) => Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: Colors.red.withOpacity(.12),
+          color: Colors.red.withValues(alpha: .12),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(message, style: const TextStyle(color: Colors.redAccent)),
@@ -460,7 +462,7 @@ class _StageRow extends StatelessWidget {
           const SizedBox(width: 9),
           Expanded(
               child: Text(label,
-                  style: TextStyle(color: Colors.white.withOpacity(.7)))),
+                  style: TextStyle(color: Colors.white.withValues(alpha: .7)))),
           Text(done ? 'Done' : 'Next',
               style: TextStyle(
                   fontSize: 11,
