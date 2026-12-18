@@ -33,6 +33,9 @@ jobs:
       - name: Get dependencies
         run: flutter pub get
 
+      - name: Analyze Flutter source
+        run: flutter analyze
+
       - name: Set Android plugin compile SDK
         run: |
           find "$HOME/.pub-cache/hosted/pub.dev" -type f \( -name build.gradle -o -name build.gradle.kts \) -path '*/android/*' -print0 | xargs -0 -r sed -i -E \
