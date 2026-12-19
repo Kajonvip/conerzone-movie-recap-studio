@@ -122,6 +122,12 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var autoCameraPath by remember { mutableStateOf<List<CameraCenter>>(emptyList()) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
+    LaunchedEffect(selectedProject?.id) {
+        autoEditReport = null
+        autoCameraPath = emptyList()
+        autoCenterX = 0.5f
+        autoCenterY = 0.5f
+    }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -286,6 +292,9 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                 if (!busy) scope.launch {
                     busy = true
                     autoEditReport = null
+                    autoCameraPath = emptyList()
+                    autoCenterX = 0.5f
+                    autoCenterY = 0.5f
                     taskStatus = "Video frames များကို AI က စစ်ဆေးနေသည်..."
                     try {
                         val analysis = withContext(Dispatchers.IO) {
