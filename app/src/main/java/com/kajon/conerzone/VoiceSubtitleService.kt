@@ -247,7 +247,7 @@ object VoiceSubtitleService {
         require(byteRate > 0L && dataBytes > 0L) { "Voice WAV ရဲ့ ကြာချိန်ကို မတွက်ချက်နိုင်ပါ။" }
         val totalMs = (dataBytes * 1000L / byteRate).coerceAtLeast(1L)
         val sentences = text.replace("\\r", "")
-            .split(Regex("(?<=[။.!?])\\\\s*"))
+            .split(Regex("(?<=[။.!?])\\s*"))
             .flatMap { sentence ->
                 val clean = sentence.trim()
                 if (clean.length <= 90) listOf(clean)
@@ -267,10 +267,10 @@ object VoiceSubtitleService {
             }
             val end = (start + duration).coerceAtMost(totalMs)
             cursorMs = (end + gapMs).coerceAtMost(totalMs)
-            "${index + 1}\\n${timestamp(start)} --> ${timestamp(end)}\\n$sentence"
+            "${index + 1}\n${timestamp(start)} --> ${timestamp(end)}\n$sentence"
         }
         output.parentFile?.mkdirs()
-        output.writeText(entries.joinToString("\\n\\n") + "\\n", Charsets.UTF_8)
+        output.writeText(entries.joinToString("\n\n") + "\n", Charsets.UTF_8)
         return output.absolutePath
     }
 
