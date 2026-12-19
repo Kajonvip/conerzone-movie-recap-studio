@@ -11,7 +11,7 @@ Native Android-only movie-recap application built with Kotlin and Jetpack Compos
 5. Generate Burmese narration using the device's installed Android Text-to-Speech engine. Long scripts are split into smaller utterances and their WAV audio data is combined into one WAV file.
 6. Generate an SRT subtitle file from the recap script.
 - When a transcript or recap is regenerated, dependent narration, subtitle, and rendered-video outputs are invalidated so an older result cannot be mistaken for the new script.
-7. Export an MP4 with the source audio removed and Burmese narration added, using Media3 Transformer.
+7. Export an MP4 with the source audio removed and Burmese narration added, using Media3 Transformer. When an SRT exists, timed Burmese subtitle cues are rendered into the video frames during export.
 8. Save the exported MP4 to Movies/ConerZone and open Android's share chooser.
 
 ## Editing and AI analysis
@@ -33,7 +33,7 @@ Native Android-only movie-recap application built with Kotlin and Jetpack Compos
 - Transcription uses the movie's audio track. Visual scene understanding and automatic scene selection are not implemented.
 - Burmese voice quality and availability depend on a Burmese voice installed in the phone's TTS engine. This is not the Nara ONNX offline voice model.
 - When Burmese TTS succeeds, SRT cue timing is scaled to the generated WAV duration and distributed by sentence length; it is still approximate and is not word-level speech alignment. If TTS is unavailable, the app falls back to text-length estimates.
-- The generated SRT is a separate file; subtitles are not burned into the exported MP4.
+- SRT remains available as a separate file. During MP4 export, its timed cues are also burned into the video using Media3 frame overlays; cue timing remains approximate because it is based on sentence-length distribution, not word-level speech alignment.
 - Anti-copyright support must focus on originality, rights awareness, and transformative editing; no feature can guarantee copyright clearance or bypass platform detection.
 - Device playback, export quality, and share behavior still require real-device testing. A successful CI build alone does not verify runtime behavior.
 
