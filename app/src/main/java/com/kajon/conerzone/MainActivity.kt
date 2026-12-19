@@ -528,7 +528,7 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                 Text(if (project.narrationPath == null) "Generate Burmese Voice + SRT" else "Regenerate Voice + SRT")
             }
-            Text("မှတ်ချက် - SRT အချိန်များသည် ခန့်မှန်းထားခြင်းဖြစ်ပြီး MP4 ထဲသို့ စာတန်းကို burn-in မလုပ်ရသေးပါ။ မူရင်း Video အသံကို ဖယ်ပြီး မြန်မာ Voice ကို ထည့်ထားသည်။",
+            Text("မှတ်ချက် - SRT အချိန်များကို ဖန်တီးထားသော Voice ကြာချိန်နှင့် စာကြောင်းအရှည်အလိုက် ချိန်ညှိထားသည် (စကားလုံးတစ်လုံးချင်း timestamp မဟုတ်သေးပါ)။ MP4 ထဲသို့ စာတန်း burn-in မလုပ်ရသေးပါ။ မူရင်း Video အသံကို ဖယ်ပြီး မြန်မာ Voice ကို ထည့်ထားသည်။",
                 color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
             Button(onClick = onExportMp4, enabled = !busy && project.narrationPath?.let { File(it).exists() } == true,
