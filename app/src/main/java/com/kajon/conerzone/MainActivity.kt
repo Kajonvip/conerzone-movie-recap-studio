@@ -118,7 +118,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var flipHorizontal by remember { mutableStateOf(false) }
     var autoCenterX by remember { mutableFloatStateOf(0.5f) }
-    var autoCenterY by remember { mutableFloatStateOf(0.5f) }
+    var autoCenterY by remember { mutableFloatStateOf(0.5f) }\n    var autoCameraPath by remember { mutableStateOf<List<CameraCenter>>(emptyList()) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
@@ -258,7 +258,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     taskStatus = "Video နှင့် မြန်မာ Voice ကို MP4 အဖြစ် ပေါင်းနေသည်..."
                     try {
                         val output = withContext(Dispatchers.IO) {
-                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id, zoomScale, flipHorizontal, autoCenterX, autoCenterY)
+                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id, zoomScale, flipHorizontal, autoCenterX, autoCenterY, autoCameraPath)
                         }
                         val updated = current.copy(renderedPath = output)
                         withContext(Dispatchers.IO) { store.save(updated) }
@@ -287,17 +287,18 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     autoEditReport = null
                     taskStatus = "Video frames များကို AI က စစ်ဆေးနေသည်..."
                     try {
-                        val report = withContext(Dispatchers.IO) {
+                        val analysis = withContext(Dispatchers.IO) {
                             AutoEditService.analyzeCharacterTracking(current.videoPath) { status ->
                                 scope.launch { taskStatus = status }
                             }
                         }
-                        autoEditReport = report
-                        Regex("နောက်ဆုံးတည်နေရာ: X ([0-9.]+), Y ([0-9.]+)")
-                            .find(report)?.let { match ->
-                                autoCenterX = match.groupValues[1].toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
-                                autoCenterY = match.groupValues[2].toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
-                            }
+                        autoEditReport = analysis.report
+                        autoCameraPath = DynamicCameraPath.smooth(analysis.selectedPath)
+                        if (autoCameraPath.isNotEmpty()) {
+                            val finalCenter = autoCameraPath.last()
+                            autoCenterX = finalCenter.x
+                            autoCenterY = finalCenter.y
+                        }
                         message = "AI tracking ရလဒ်အရ Export framing ကို သတ်မှတ်ပြီးပါပြီ။"
                     } catch (e: Exception) {
                         message = e.message ?: "AI tracking analysis မအောင်မြင်ပါ။"
@@ -713,7 +714,8 @@ private suspend fun renderRecapMp4(
     zoomScale: Float,
     flipHorizontal: Boolean,
     autoCenterX: Float,
-    autoCenterY: Float
+    autoCenterY: Float,
+    autoCameraPath: List<CameraCenter>
 ): String = suspendCancellableCoroutine { continuation ->
     val video = File(videoPath)
     val narration = File(narrationPath)
@@ -726,41 +728,55 @@ private suspend fun renderRecapMp4(
     val output = File(exportDir, "${safeId}_recap.mp4")
     if (output.exists()) output.delete()
     try {
-        // Crop the center of the source frame for a real visual zoom, then restore
-        // the original frame height so the export does not shrink to the crop dimensions.
         val retriever = MediaMetadataRetriever()
-        val sourceHeight = try {
+        val (sourceHeight, durationMs) = try {
             retriever.setDataSource(video.absolutePath)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                 ?.toIntOrNull()?.coerceAtLeast(1) ?: 1080
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()?.coerceAtLeast(1L)
+                ?: throw IllegalStateException("Video ကြာချိန်ကို မဖတ်နိုင်ပါ။")
+            height to duration
         } finally {
             retriever.release()
         }
-        val cropEdge = (1f / zoomScale.coerceIn(1.0f, 1.6f)).coerceIn(0.625f, 1f)
-        val centerX = (autoCenterX.coerceIn(0f, 1f) * 2f) - 1f
-        val centerY = (autoCenterY.coerceIn(0f, 1f) * 2f) - 1f
-        val half = cropEdge
-        val left = (centerX - half).coerceIn(-1f, 1f - 2f * half)
-        val right = left + 2f * half
-        val bottom = (centerY - half).coerceIn(-1f, 1f - 2f * half)
-        val top = bottom + 2f * half
-        val videoEffects = mutableListOf<androidx.media3.common.Effect>()
-        videoEffects.add(Crop(left, right, bottom, top))
-        if (flipHorizontal) {
-            videoEffects.add(
-                ScaleAndRotateTransformation.Builder()
-                    .setScale(-1f, 1f)
-                    .build()
-            )
+
+        // Export short consecutive clips with a smoothed tracking center per clip.
+        // Keep the segment count bounded for predictable on-device memory usage.
+        val segmentMs = 1_000L
+        val segmentCount = ((durationMs + segmentMs - 1L) / segmentMs).coerceAtMost(240L).toInt()
+        val videoItems = (0 until segmentCount).map { index ->
+            val startMs = index * segmentMs
+            val endMs = minOf(startMs + segmentMs, durationMs)
+            val center = if (autoCameraPath.size >= 2) {
+                DynamicCameraPath.centerAt(autoCameraPath, startMs + (endMs - startMs) / 2L)
+            } else {
+                CameraCenter(startMs, autoCenterX, autoCenterY)
+            }
+            val bounds = DynamicCameraPath.cropBounds(center.x, center.y, zoomScale)
+            val effects = mutableListOf<androidx.media3.common.Effect>()
+            effects.add(Crop(bounds[0], bounds[1], bounds[2], bounds[3]))
+            if (flipHorizontal) {
+                effects.add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
+            }
+            effects.add(Presentation.createForHeight(sourceHeight))
+            val clippedItem = MediaItem.Builder()
+                .setUri(Uri.fromFile(video))
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(startMs)
+                        .setEndPositionMs(endMs)
+                        .build()
+                )
+                .build()
+            EditedMediaItem.Builder(clippedItem)
+                .setRemoveAudio(true)
+                .setEffects(Effects(emptyList(), effects))
+                .build()
         }
-        videoEffects.add(Presentation.createForHeight(sourceHeight))
-        val videoItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(video)))
-            .setRemoveAudio(true)
-            .setEffects(Effects(emptyList(), videoEffects))
-            .build()
         val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(narration)))
             .setRemoveVideo(true).build()
-        val videoSequence = EditedMediaItemSequence.Builder(listOf(videoItem)).build()
+        val videoSequence = EditedMediaItemSequence.Builder(videoItems).build()
         val audioSequence = EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         val composition = Composition.Builder(videoSequence, audioSequence).build()
         val transformer = Transformer.Builder(context)
