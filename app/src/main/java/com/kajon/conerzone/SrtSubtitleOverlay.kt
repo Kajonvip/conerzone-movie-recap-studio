@@ -78,13 +78,13 @@ class SrtSubtitleOverlay(
 
     companion object {
         private val TIMING = Regex(
-            """(\\d{2}):(\\d{2}):(\\d{2}),(\\d{3})\\s*-->\\s*(\\d{2}):(\\d{2}):(\\d{2}),(\\d{3})"""
+            """(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})"""
         )
 
         fun readSrt(file: File): List<SubtitleCue> {
             if (!file.exists() || file.length() == 0L) return emptyList()
             val content = file.readText(Charsets.UTF_8).removePrefix("\uFEFF")
-            return content.split(Regex("""\\r?\\n\\s*\\r?\\n"""))
+            return content.split(Regex("""\r?\n\s*\r?\n"""))
                 .mapNotNull { block ->
                     val lines = block.lines()
                     val timingIndex = lines.indexOfFirst { TIMING.containsMatchIn(it) }
