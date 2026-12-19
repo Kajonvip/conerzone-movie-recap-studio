@@ -36,8 +36,9 @@ object AutoEditService {
             )?.toLongOrNull() ?: 0L
             require(durationMs > 0L) { "Video ကြာချိန်ကို မဖတ်နိုင်ပါ။" }
             val tracks = linkedMapOf<Int, MutableList<Observation>>()
-            val intervalMs = 1_000L
-            val sampleCount = ((durationMs + intervalMs - 1) / intervalMs)
+            // Sample the full movie, keeping at most 240 frames for bounded analysis cost.
+            val intervalMs = maxOf(1_000L, (durationMs + 239L) / 240L)
+            val sampleCount = ((durationMs + intervalMs - 1L) / intervalMs)
                 .coerceAtMost(240L).toInt()
             for (index in 0 until sampleCount) {
                 val timeMs = index * intervalMs
