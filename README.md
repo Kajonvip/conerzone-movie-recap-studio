@@ -21,6 +21,8 @@ Native Android-only movie-recap application built with Kotlin and Jetpack Compos
 - Analysis samples the full movie with a maximum of 240 frames; export also uses at most 240 segments and covers the full source duration.
 - Tracking is generic object tracking, not reliable character identity recognition or person re-identification. It may follow the wrong object or lose a subject when detector tracking IDs change.
 - The object-analysis report is advisory; verify the result with a real video on the target device.
+- Gemini can review the recap script for visible signs of original commentary, repetitive plot retelling, dialogue-like passages, and unsupported claims, then suggest editorial improvements.
+- This originality review is guidance only. It does not compare the script against a complete movie, determine legal fair use, guarantee copyright clearance, or bypass platform copyright-detection systems.
 
 ## Important limitations
 
