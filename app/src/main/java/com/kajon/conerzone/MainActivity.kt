@@ -302,7 +302,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         val index = projects.indexOfFirst { it.id == updated.id }
                         if (index >= 0) projects[index] = updated
                         selectedProject = updated
-                        message = "MP4 ဖိုင် Export ပြီးပါပြီ။ SRT ကို သီးခြားဖိုင်အဖြစ် အသုံးပြုနိုင်ပါတယ်။"
+                        message = "MP4 Export ပြီးပါပြီ။ SRT စာတန်းကို MP4 ထဲတွင် ထည့်ထားပြီး SRT ဖိုင်ကိုလည်း သီးခြားအသုံးပြုနိုင်ပါတယ်။"
                     } catch (e: Exception) {
                         message = e.message ?: "MP4 Export မအောင်မြင်ပါ။"
                     } finally { busy = false; taskStatus = "" }
@@ -529,7 +529,7 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                 Text(if (project.narrationPath == null) "Generate Burmese Voice + SRT" else "Regenerate Voice + SRT")
             }
-            Text("မှတ်ချက် - SRT အချိန်များကို ဖန်တီးထားသော Voice ကြာချိန်နှင့် စာကြောင်းအရှည်အလိုက် ချိန်ညှိထားသည် (စကားလုံးတစ်လုံးချင်း timestamp မဟုတ်သေးပါ)။ MP4 ထဲသို့ စာတန်း burn-in မလုပ်ရသေးပါ။ မူရင်း Video အသံကို ဖယ်ပြီး မြန်မာ Voice ကို ထည့်ထားသည်။",
+            Text("မှတ်ချက် - SRT အချိန်များကို ဖန်တီးထားသော Voice ကြာချိန်နှင့် စာကြောင်းအရှည်အလိုက် ချိန်ညှိထားသည် (စကားလုံးတစ်လုံးချင်း timestamp မဟုတ်သေးပါ)။ SRT ဖိုင်ရှိပါက MP4 ထဲသို့ စာတန်းကို တစ်ပါတည်း burn-in လုပ်ပေးမည်။ မူရင်း Video အသံကို ဖယ်ပြီး မြန်မာ Voice ကို ထည့်ထားသည်။",
                 color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
             Button(onClick = onExportMp4, enabled = !busy && project.narrationPath?.let { File(it).exists() } == true,
