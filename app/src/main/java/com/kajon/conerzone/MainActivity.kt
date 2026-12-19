@@ -206,16 +206,28 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         val base = current.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
                         val voiceFile = File(exportDir, "${base}_myanmar_voice.wav")
                         val subtitleFile = File(exportDir, "${base}_myanmar.srt")
-                        VoiceSubtitleService.createMyanmarVoice(context, script, voiceFile)
-                        withContext(Dispatchers.IO) {
+                        // Save subtitles independently so a phone without Burmese TTS still gets an SRT.
+                        val subtitlePath = withContext(Dispatchers.IO) {
                             VoiceSubtitleService.createEstimatedSrt(script, subtitleFile)
                         }
-                        val updated = current.copy(narrationPath = voiceFile.absolutePath, subtitlePath = subtitleFile.absolutePath)
+                        var narrationPath = current.narrationPath
+                        var voiceError: String? = null
+                        taskStatus = "မြန်မာအသံဖိုင် ဖန်တီးနေသည်..."
+                        try {
+                            narrationPath = VoiceSubtitleService.createMyanmarVoice(context, script, voiceFile)
+                        } catch (voiceException: Exception) {
+                            voiceError = voiceException.message ?: "မြန်မာ TTS အသံမထုတ်နိုင်ပါ။"
+                        }
+                        val updated = current.copy(narrationPath = narrationPath, subtitlePath = subtitlePath)
                         withContext(Dispatchers.IO) { store.save(updated) }
                         val index = projects.indexOfFirst { it.id == updated.id }
                         if (index >= 0) projects[index] = updated
                         selectedProject = updated
-                        message = "မြန်မာအသံဖိုင်နှင့် SRT Subtitle ဖန်တီးပြီးပါပြီ။"
+                        message = if (narrationPath != null && voiceError == null) {
+                            "မြန်မာအသံဖိုင်နှင့် SRT Subtitle ဖန်တီးပြီးပါပြီ။"
+                        } else {
+                            "SRT Subtitle ဖန်တီးပြီးပါပြီ။ Voice မရပါ - ${voiceError ?: "မြန်မာ TTS မရနိုင်ပါ။"}"
+                        }
                     } catch (e: Exception) {
                         message = e.message ?: "Voice / Subtitle ဖန်တီးမရပါ။"
                     } finally { busy = false; taskStatus = "" }
@@ -343,9 +355,12 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
             Spacer(Modifier.height(18.dp))
             Text("05 · MYANMAR VOICE & SUBTITLES", color = Color.White, fontWeight = FontWeight.Bold)
             Text(
-                if (project.narrationPath != null && project.subtitlePath != null)
-                    "Voice: ${File(project.narrationPath).name} · Subtitle: ${File(project.subtitlePath).name}"
-                else "ဖုန်းရဲ့ မြန်မာ TTS Engine ကိုသုံးပြီး WAV အသံဖိုင်နဲ့ ခန့်မှန်းချိန် SRT ဖိုင် ထုတ်ပါ။",
+                listOfNotNull(
+                    project.narrationPath?.let { "Voice: ${File(it).name}" },
+                    project.subtitlePath?.let { "Subtitle: ${File(it).name}" }
+                ).joinToString(" · ").ifBlank {
+                    "ဖုန်းရဲ့ မြန်မာ TTS Engine ကိုသုံးပြီး WAV အသံဖိုင်နဲ့ ခန့်မှန်းချိန် SRT ဖိုင် ထုတ်ပါ။"
+                },
                 color = Muted, fontSize = 12.sp
             )
             Spacer(Modifier.height(10.dp))
