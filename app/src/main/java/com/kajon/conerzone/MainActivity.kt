@@ -115,6 +115,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var busy by remember { mutableStateOf(false) }
     var taskStatus by remember { mutableStateOf("") }
     var autoEditReport by remember { mutableStateOf<String?>(null) }
+    var originalityReview by remember { mutableStateOf<String?>(null) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var flipHorizontal by remember { mutableStateOf(false) }
     var autoCenterX by remember { mutableFloatStateOf(0.5f) }
@@ -124,6 +125,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(selectedProject?.id) {
         autoEditReport = null
+        originalityReview = null
         autoCameraPath = emptyList()
         autoCenterX = 0.5f
         autoCenterY = 0.5f
@@ -164,7 +166,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
         val current = selectedProject
         if (current != null) {
             ProjectDetailScreen(current, Modifier.padding(padding), busy, taskStatus, zoomScale, flipHorizontal,
-                autoCenterX, autoCenterY, autoCameraPath.size, { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
+                autoCenterX, autoCenterY, autoCameraPath.size, originalityReview, { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
                 if (!busy) scope.launch {
                     busy = true
                     try {
@@ -211,6 +213,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                             }
                         }
                         val updated = current.copy(recapText = recap)
+                        originalityReview = null
                         withContext(Dispatchers.IO) { store.save(updated) }
                         val index = projects.indexOfFirst { it.id == updated.id }
                         if (index >= 0) projects[index] = updated
@@ -218,6 +221,26 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         message = "မြန်မာ Movie Recap ရေးသားပြီးပါပြီ။"
                     } catch (e: Exception) { message = e.message ?: "Gemini Recap မအောင်မြင်ပါ။" }
                     finally { busy = false; taskStatus = "" }
+                }
+            }, onReviewOriginality = {
+                val key = vault.geminiKey()
+                val script = current.recapText.orEmpty()
+                if (key.isBlank()) message = "Settings ထဲမှာ Gemini API Key ထည့်ပါ။"
+                else if (script.isBlank()) message = "အရင်ဆုံး Recap Script ရေးသားပါ။"
+                else if (!busy) scope.launch {
+                    busy = true
+                    taskStatus = "Originality Review လုပ်နေသည်..."
+                    try {
+                        val review = withContext(Dispatchers.IO) {
+                            AiServices.reviewRecapOriginality(script, key) { status ->
+                                scope.launch { taskStatus = status }
+                            }
+                        }
+                        originalityReview = review
+                        message = "Recap Originality Review ပြီးပါပြီ။"
+                    } catch (e: Exception) {
+                        message = e.message ?: "Originality Review မအောင်မြင်ပါ။"
+                    } finally { busy = false; taskStatus = "" }
                 }
             }, onGenerateVoiceSubtitle = {
                 val script = current.recapText.orEmpty()
@@ -384,10 +407,10 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
     zoomScale: Float, flipHorizontal: Boolean, autoCenterX: Float, autoCenterY: Float,
-    trackingPointCount: Int, onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
+    trackingPointCount: Int, originalityReview: String?, onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
     onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
-    onSaveShareMp4: () -> Unit, autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
+    onSaveShareMp4: () -> Unit, autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit, onReviewOriginality: () -> Unit) {
     Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
@@ -465,6 +488,20 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
             Text(if (project.recapText.isNullOrBlank()) "Generate Myanmar Recap" else "Regenerate Recap")
         }
         if (!project.recapText.isNullOrBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Text("ORIGINALITY & RESPONSIBLE EDITING", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Gemini က Recap စာသားထဲရှိ ကိုယ်ပိုင်ရှင်းလင်းချက်၊ ဝေဖန်သုံးသပ်ချက်နှင့် ထပ်တူ/ဇာတ်လမ်းပြန်ပြောမှု အန္တရာယ်များကို အယ်ဒီတာအမြင်ဖြင့် သုံးသပ်ပေးမည်။ Copyright ကင်းရှင်းကြောင်း အတည်ပြုခြင်း သို့မဟုတ် Platform detection ကို ရှောင်ကွင်းခြင်း မဟုတ်ပါ။",
+                color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onReviewOriginality, enabled = !busy,
+                modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("Review Recap Originality")
+            }
+            originalityReview?.let { review ->
+                Spacer(Modifier.height(10.dp))
+                Text(review, color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+            Spacer(Modifier.height(14.dp))
             Text("MYANMAR RECAP SCRIPT", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text(project.recapText, color = Color.White, fontSize = 13.sp, lineHeight = 20.sp)
             Spacer(Modifier.height(18.dp))
