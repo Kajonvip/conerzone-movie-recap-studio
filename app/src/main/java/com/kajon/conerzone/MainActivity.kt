@@ -28,7 +28,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Composition
@@ -601,10 +600,8 @@ private suspend fun renderRecapMp4(
             .setRemoveAudio(true).build()
         val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(narration)))
             .setRemoveVideo(true).build()
-        val videoSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO))
-            .addItems(listOf(videoItem)).build()
-        val audioSequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO))
-            .addItems(listOf(voiceItem)).build()
+        val videoSequence = EditedMediaItemSequence.Builder(listOf(videoItem)).build()
+        val audioSequence = EditedMediaItemSequence.Builder(listOf(voiceItem)).build()
         val composition = Composition.Builder(videoSequence, audioSequence).build()
         val transformer = Transformer.Builder(context)
             .addListener(object : Transformer.Listener {
