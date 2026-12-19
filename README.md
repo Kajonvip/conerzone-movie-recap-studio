@@ -1,6 +1,6 @@
 # ConerZone Movie Recap Studio
 
-Native Android movie-recap application built with Kotlin and Jetpack Compose.
+Native Android-only movie-recap application built with Kotlin and Jetpack Compose.
 
 ## Current workflow
 
@@ -10,18 +10,27 @@ Native Android movie-recap application built with Kotlin and Jetpack Compose.
 4. Send transcript segments to Gemini 2.5 Flash and generate a chronological Burmese recap script.
 5. Generate Burmese narration using the device's installed Android Text-to-Speech engine. Long scripts are split into smaller utterances and their WAV audio data is combined into one WAV file.
 6. Generate an SRT subtitle file from the recap script.
-7. Combine the source video (with its original audio removed) and the generated Burmese narration into an MP4 using Media3 Transformer.
+7. Export an MP4 with the source audio removed and Burmese narration added, using Media3 Transformer.
+8. Save the exported MP4 to Movies/ConerZone and open Android's share chooser.
+
+## Editing and AI analysis
+
+- Manual export zoom (1.0x–1.6x) and horizontal flip.
+- ML Kit object detection samples video frames and reports persistent tracked objects.
+- The current auto-framing implementation uses a detected object's final reported center as a single, static crop center for the entire export. It is not continuous/dynamic camera tracking and does not guarantee that the selected object is the main character.
+- The object-analysis report is advisory; verify the result with a real video on the target device.
 
 ## Important limitations
 
-- This build is a functional early pipeline, not yet feature-equivalent to the reference Recap app.
+- This is an early functional pipeline, not yet feature-equivalent to the reference Recap app.
 - Audio extraction and video export depend on codecs supported by the Android device.
 - AssemblyAI transcription and Gemini recap generation require the user's own API keys, network access, and provider quota.
 - Transcription uses the movie's audio track. Visual scene understanding and automatic scene selection are not implemented.
 - Burmese voice quality and availability depend on a Burmese voice installed in the phone's TTS engine. This is not the Nara ONNX offline voice model.
 - SRT timestamps are estimated from text length. They are not aligned to the generated speech's actual word timings.
 - The generated SRT is a separate file; subtitles are not burned into the exported MP4.
-- The exported MP4 is currently stored in app-private storage. An in-app save/share-to-Downloads action is still needed.
+- Anti-copyright support must focus on originality, rights awareness, and transformative editing; no feature can guarantee copyright clearance or bypass platform detection.
+- Device playback, export quality, and share behavior still require real-device testing. A successful CI build alone does not verify runtime behavior.
 
 ## API key security
 
