@@ -42,6 +42,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.Effects
 import androidx.media3.effect.Crop
+import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
 import android.media.MediaMetadataRetriever
@@ -294,7 +295,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     taskStatus = "Video နှင့် မြန်မာ Voice ကို MP4 အဖြစ် ပေါင်းနေသည်..."
                     try {
                         val output = withContext(Dispatchers.IO) {
-                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id, zoomScale, flipHorizontal, autoCenterX, autoCenterY, autoCameraPath)
+                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.subtitlePath, current.id, zoomScale, flipHorizontal, autoCenterX, autoCenterY, autoCameraPath)
                         }
                         val updated = current.copy(renderedPath = output)
                         withContext(Dispatchers.IO) { store.save(updated) }
@@ -764,6 +765,7 @@ private suspend fun renderRecapMp4(
     context: Context,
     videoPath: String,
     narrationPath: String,
+    subtitlePath: String?,
     projectId: String,
     zoomScale: Float,
     flipHorizontal: Boolean,
@@ -782,6 +784,10 @@ private suspend fun renderRecapMp4(
     val output = File(exportDir, "${safeId}_recap.mp4")
     if (output.exists()) output.delete()
     try {
+        val subtitleCues = subtitlePath?.let { path ->
+            val subtitleFile = File(path)
+            if (subtitleFile.exists()) SrtSubtitleOverlay.readSrt(subtitleFile) else emptyList()
+        }.orEmpty()
         val retriever = MediaMetadataRetriever()
         val (sourceHeight, durationMs) = try {
             retriever.setDataSource(video.absolutePath)
@@ -814,6 +820,17 @@ private suspend fun renderRecapMp4(
                 effects.add(ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build())
             }
             effects.add(Presentation.createForHeight(sourceHeight))
+            if (subtitleCues.isNotEmpty()) {
+                val segmentCues = subtitleCues.mapNotNull { cue ->
+                    val clippedStart = maxOf(cue.startMs, startMs)
+                    val clippedEnd = minOf(cue.endMs, endMs)
+                    if (clippedEnd <= clippedStart) null
+                    else cue.copy(startMs = clippedStart - startMs, endMs = clippedEnd - startMs)
+                }
+                if (segmentCues.isNotEmpty()) {
+                    effects.add(OverlayEffect(listOf(SrtSubtitleOverlay(segmentCues))))
+                }
+            }
             val clippedItem = MediaItem.Builder()
                 .setUri(Uri.fromFile(video))
                 .setClippingConfiguration(
