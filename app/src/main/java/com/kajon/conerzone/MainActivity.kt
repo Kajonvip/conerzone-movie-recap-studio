@@ -192,7 +192,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                                 scope.launch { taskStatus = status }
                             }
                         }
-                        val updated = current.copy(transcriptText = transcript, recapText = null)
+                        val updated = current.copy(transcriptText = transcript, recapText = null, narrationPath = null, subtitlePath = null, renderedPath = null)
                         withContext(Dispatchers.IO) { store.save(updated) }
                         val index = projects.indexOfFirst { it.id == updated.id }
                         if (index >= 0) projects[index] = updated
@@ -212,7 +212,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                                 scope.launch { taskStatus = status }
                             }
                         }
-                        val updated = current.copy(recapText = recap)
+                        val updated = current.copy(recapText = recap, narrationPath = null, subtitlePath = null, renderedPath = null)
                         originalityReview = null
                         withContext(Dispatchers.IO) { store.save(updated) }
                         val index = projects.indexOfFirst { it.id == updated.id }
@@ -271,7 +271,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                                 VoiceSubtitleService.createEstimatedSrt(script, subtitleFile)
                             }
                         }
-                        val updated = current.copy(narrationPath = narrationPath, subtitlePath = subtitlePath)
+                        val updated = current.copy(narrationPath = narrationPath, subtitlePath = subtitlePath, renderedPath = null)
                         withContext(Dispatchers.IO) { store.save(updated) }
                         val index = projects.indexOfFirst { it.id == updated.id }
                         if (index >= 0) projects[index] = updated
