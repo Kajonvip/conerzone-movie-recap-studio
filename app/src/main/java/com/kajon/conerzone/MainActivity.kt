@@ -105,6 +105,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var taskStatus by remember { mutableStateOf("") }
+    var autoEditReport by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
@@ -255,6 +256,23 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         message = e.message ?: "MP4 Export မအောင်မြင်ပါ။"
                     } finally { busy = false; taskStatus = "" }
                 }
+            }, autoEditReport = autoEditReport, onAnalyzeAutoEdit = {
+                if (!busy) scope.launch {
+                    busy = true
+                    autoEditReport = null
+                    taskStatus = "Video frames များကို AI က စစ်ဆေးနေသည်..."
+                    try {
+                        val report = withContext(Dispatchers.IO) {
+                            AutoEditService.analyzeCharacterTracking(current.videoPath) { status ->
+                                scope.launch { taskStatus = status }
+                            }
+                        }
+                        autoEditReport = report
+                        message = "AI visual tracking analysis ပြီးပါပြီ။"
+                    } catch (e: Exception) {
+                        message = e.message ?: "AI tracking analysis မအောင်မြင်ပါ။"
+                    } finally { busy = false; taskStatus = "" }
+                }
             })
         } else when (selectedTab) {
             "Settings" -> SettingsScreen(Modifier.padding(padding), vault)
@@ -325,7 +343,8 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
-    onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit) {
+    onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
+    autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
     Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
@@ -337,6 +356,20 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
         Text(project.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Text("Imported ${SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(project.createdAt))}",
             color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(18.dp))
+        Text("AI AUTO EDIT ANALYSIS", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("AI က video frame များကို စစ်ဆေးပြီး tracking ရနိုင်သော object များနှင့် framing အကြံပြုချက် ထုတ်ပေးမည်။",
+            color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(9.dp))
+        Button(onClick = onAnalyzeAutoEdit, enabled = !busy,
+            modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+            Text("Analyze Characters & Camera Tracking")
+        }
+        autoEditReport?.let { report ->
+            Spacer(Modifier.height(10.dp))
+            Text(report, color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
+        }
         Spacer(Modifier.height(18.dp))
         Text("AUDIO EXTRACTION", color = Color.White, fontWeight = FontWeight.Bold)
         Text(if (project.audioPath == null) "Video ထဲက Audio ကို AAC/M4A အဖြစ် ပြောင်းထုတ်ပါ။"
