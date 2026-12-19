@@ -228,6 +228,52 @@ object VoiceSubtitleService {
         return output.absolutePath
     }
 
+    fun createTimedSrt(text: String, narration: File, output: File): String {
+        require(text.isNotBlank()) { "Recap စာသားမရှိပါ။" }
+        require(narration.exists() && narration.length() > 44L) { "မြန်မာ Voice WAV ဖိုင် မရှိပါ။" }
+        val header = ByteArray(44)
+        FileInputStream(narration).use { input ->
+            require(input.read(header) == header.size) { "Voice WAV Header ဖတ်မရပါ။" }
+        }
+        require(String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(header, 8, 4, Charsets.US_ASCII) == "WAVE") { "Voice WAV ပုံစံ မမှန်ပါ။" }
+        fun littleEndianInt(offset: Int): Long =
+            (header[offset].toLong() and 0xffL) or
+                ((header[offset + 1].toLong() and 0xffL) shl 8) or
+                ((header[offset + 2].toLong() and 0xffL) shl 16) or
+                ((header[offset + 3].toLong() and 0xffL) shl 24)
+        val byteRate = littleEndianInt(28)
+        val dataBytes = littleEndianInt(40)
+        require(byteRate > 0L && dataBytes > 0L) { "Voice WAV ရဲ့ ကြာချိန်ကို မတွက်ချက်နိုင်ပါ။" }
+        val totalMs = (dataBytes * 1000L / byteRate).coerceAtLeast(1L)
+        val sentences = text.replace("\\r", "")
+            .split(Regex("(?<=[။.!?])\\\\s*"))
+            .flatMap { sentence ->
+                val clean = sentence.trim()
+                if (clean.length <= 90) listOf(clean)
+                else clean.chunked(75).map { it.trim() }
+            }.filter { it.isNotBlank() }
+        require(sentences.isNotEmpty()) { "Subtitle စာသား မရှိပါ။" }
+        val gapMs = if (sentences.size > 1) 80L else 0L
+        val availableMs = (totalMs - gapMs * (sentences.size - 1)).coerceAtLeast(sentences.size.toLong())
+        val totalWeight = sentences.sumOf { it.length.coerceAtLeast(1) }.toLong()
+        var cursorMs = 0L
+        val entries = sentences.mapIndexed { index, sentence ->
+            val start = cursorMs
+            val duration = if (index == sentences.lastIndex) {
+                (totalMs - start).coerceAtLeast(1L)
+            } else {
+                (availableMs * sentence.length.coerceAtLeast(1) / totalWeight).coerceAtLeast(1L)
+            }
+            val end = (start + duration).coerceAtMost(totalMs)
+            cursorMs = (end + gapMs).coerceAtMost(totalMs)
+            "${index + 1}\\n${timestamp(start)} --> ${timestamp(end)}\\n$sentence"
+        }
+        output.parentFile?.mkdirs()
+        output.writeText(entries.joinToString("\\n\\n") + "\\n", Charsets.UTF_8)
+        return output.absolutePath
+    }
+
     private fun timestamp(milliseconds: Long): String {
         val hours = milliseconds / 3_600_000
         val minutes = (milliseconds % 3_600_000) / 60_000
