@@ -1,9 +1,13 @@
 package com.kajon.conerzone
 
 import android.content.Context
+import android.content.Intent
+import android.content.ContentValues
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.MediaStore
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -266,6 +270,17 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         message = e.message ?: "MP4 Export မအောင်မြင်ပါ။"
                     } finally { busy = false; taskStatus = "" }
                 }
+            }, onSaveShareMp4 = {
+                val rendered = current.renderedPath
+                if (rendered.isNullOrBlank() || !File(rendered).exists()) {
+                    message = "အရင်ဆုံး MP4 Export လုပ်ပါ။"
+                } else {
+                    try {
+                        message = saveAndShareMp4(context, rendered)
+                    } catch (e: Exception) {
+                        message = e.message ?: "MP4 ကို Save/Share မလုပ်နိုင်ပါ။"
+                    }
+                }
             }, autoEditReport = autoEditReport, onAnalyzeAutoEdit = {
                 if (!busy) scope.launch {
                     busy = true
@@ -361,7 +376,7 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
     onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
     onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
-    autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
+    onSaveShareMp4: () -> Unit, autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
     Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
@@ -400,7 +415,7 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
             Text("Horizontal Flip (Mirror)", color = Color.White, modifier = Modifier.weight(1f))
             Switch(checked = flipHorizontal, onCheckedChange = onFlipChange)
         }
-        Text("မှတ်ချက် - ဤ effect များသည် Export MP4 တွင် သက်ရောက်မည်။ Auto tracking နဲ့ အလိုအလျောက် zoom ချိန်ညှိခြင်းကို နောက်အဆင့်တွင် ချိတ်ဆက်မည်။",
+        Text("မှတ်ချက် - AI tracking ရဲ့ နောက်ဆုံးတွေ့ရှိတဲ့တည်နေရာကို static framing အဖြစ်သုံးထားသည်။ Video တစ်လျှောက် subject ကို အဆက်မပြတ်လိုက်ရွှေ့သော dynamic camera tracking မပါသေးပါ။",
             color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Text("AUDIO EXTRACTION", color = Color.White, fontWeight = FontWeight.Bold)
@@ -465,6 +480,15 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
                 modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                 Text(if (project.renderedPath == null) "Export Recap MP4" else "Regenerate Recap MP4")
+            }
+            if (!project.renderedPath.isNullOrBlank() && File(project.renderedPath).exists()) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onSaveShareMp4, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.Share, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Save to Movies / Share MP4")
+                }
             }
         }
         if (busy && taskStatus.isNotBlank()) {
@@ -563,6 +587,43 @@ private fun SettingsScreen(modifier: Modifier = Modifier, vault: ApiKeyVault) {
         Text("မှတ်ချက် - API အသုံးပြုမှုအတွက် AssemblyAI နှင့် Google Gemini တို့၏ account / billing / quota သတ်မှတ်ချက်များ ရှိနိုင်ပါသည်။", color = Muted, fontSize = 11.sp)
     }
 }
+
+
+private fun saveAndShareMp4(context: Context, filePath: String): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        throw IllegalStateException("Movies ထဲသို့ တိုက်ရိုက် Save လုပ်ခြင်းသည် Android 10 နှင့်အထက် လိုအပ်ပါသည်။")
+    }
+    val source = File(filePath)
+    require(source.exists() && source.length() > 0L) { "Export MP4 ဖိုင်ကို ရှာမတွေ့ပါ။" }
+    val values = ContentValues().apply {
+        put(MediaStore.Video.Media.DISPLAY_NAME, "ConerZone_${System.currentTimeMillis()}.mp4")
+        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+        put(MediaStore.Video.Media.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_MOVIES}/ConerZone")
+        put(MediaStore.Video.Media.IS_PENDING, 1)
+    }
+    val resolver = context.contentResolver
+    val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        ?: throw IllegalStateException("Gallery ထဲမှာ MP4 ဖိုင်အသစ် မဖန်တီးနိုင်ပါ။")
+    try {
+        resolver.openOutputStream(uri)?.use { output ->
+            source.inputStream().use { input -> input.copyTo(output) }
+        } ?: throw IllegalStateException("Gallery ထဲသို့ MP4 ကူးယူမရပါ။")
+        val ready = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+        resolver.update(uri, ready, null, null)
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "video/mp4"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newUri(resolver, "ConerZone Recap", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Share ConerZone Recap"))
+        return "Movies/ConerZone ထဲသို့ Save လုပ်ပြီး Share menu ဖွင့်ပေးထားပါပြီ။"
+    } catch (error: Exception) {
+        resolver.delete(uri, null, null)
+        throw error
+    }
+}
+
 
 private class ProjectStore(context: Context) {
     private val prefs = context.getSharedPreferences("conerzone_projects", Context.MODE_PRIVATE)
