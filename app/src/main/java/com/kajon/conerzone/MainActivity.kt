@@ -253,10 +253,6 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         val base = current.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
                         val voiceFile = File(exportDir, "${base}_myanmar_voice.wav")
                         val subtitleFile = File(exportDir, "${base}_myanmar.srt")
-                        // Save subtitles independently so a phone without Burmese TTS still gets an SRT.
-                        val subtitlePath = withContext(Dispatchers.IO) {
-                            VoiceSubtitleService.createEstimatedSrt(script, subtitleFile)
-                        }
                         var narrationPath = current.narrationPath
                         var voiceError: String? = null
                         taskStatus = "မြန်မာအသံဖိုင် ဖန်တီးနေသည်..."
@@ -264,6 +260,16 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                             narrationPath = VoiceSubtitleService.createMyanmarVoice(context, script, voiceFile)
                         } catch (voiceException: Exception) {
                             voiceError = voiceException.message ?: "မြန်မာ TTS အသံမထုတ်နိုင်ပါ။"
+                        }
+                        // Prefer SRT timing scaled to the real generated WAV duration.
+                        // Keep an estimated SRT fallback when this device has no Burmese TTS voice.
+                        val subtitlePath = withContext(Dispatchers.IO) {
+                            val narration = narrationPath?.let(::File)
+                            if (narration != null && narration.exists()) {
+                                VoiceSubtitleService.createTimedSrt(script, narration, subtitleFile)
+                            } else {
+                                VoiceSubtitleService.createEstimatedSrt(script, subtitleFile)
+                            }
                         }
                         val updated = current.copy(narrationPath = narrationPath, subtitlePath = subtitlePath)
                         withContext(Dispatchers.IO) { store.save(updated) }
