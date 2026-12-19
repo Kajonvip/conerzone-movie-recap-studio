@@ -36,6 +36,8 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.Effects
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +108,8 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var busy by remember { mutableStateOf(false) }
     var taskStatus by remember { mutableStateOf("") }
     var autoEditReport by remember { mutableStateOf<String?>(null) }
+    var zoomScale by remember { mutableFloatStateOf(1.0f) }
+    var flipHorizontal by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
@@ -143,7 +147,8 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
         }) { padding ->
         val current = selectedProject
         if (current != null) {
-            ProjectDetailScreen(current, Modifier.padding(padding), busy, taskStatus, { selectedProject = null }, {
+            ProjectDetailScreen(current, Modifier.padding(padding), busy, taskStatus, zoomScale, flipHorizontal,
+                { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
                 if (!busy) scope.launch {
                     busy = true
                     try {
@@ -244,7 +249,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     taskStatus = "Video နှင့် မြန်မာ Voice ကို MP4 အဖြစ် ပေါင်းနေသည်..."
                     try {
                         val output = withContext(Dispatchers.IO) {
-                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id)
+                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id, zoomScale, flipHorizontal)
                         }
                         val updated = current.copy(renderedPath = output)
                         withContext(Dispatchers.IO) { store.save(updated) }
@@ -342,6 +347,7 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
+    zoomScale: Float, flipHorizontal: Boolean, onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
     onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
     autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
@@ -370,6 +376,20 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
             Spacer(Modifier.height(10.dp))
             Text(report, color = Color.White, fontSize = 12.sp, lineHeight = 18.sp)
         }
+        Spacer(Modifier.height(18.dp))
+        Text("VIDEO EFFECTS", color = Color.White, fontWeight = FontWeight.Bold)
+        Text("Export လုပ်ချိန်တွင် Zoom နှင့် Flip effect ကို အသုံးပြုမည်။", color = Muted, fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Zoom ${String.format(Locale.US, "%.2f", zoomScale)}x", color = Color.White, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onZoomChange(1.0f) }) { Text("Reset") }
+        }
+        Slider(value = zoomScale, onValueChange = onZoomChange, valueRange = 1.0f..1.6f)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Horizontal Flip (Mirror)", color = Color.White, modifier = Modifier.weight(1f))
+            Switch(checked = flipHorizontal, onCheckedChange = onFlipChange)
+        }
+        Text("မှတ်ချက် - ဤ effect များသည် Export MP4 တွင် သက်ရောက်မည်။ Auto tracking နဲ့ အလိုအလျောက် zoom ချိန်ညှိခြင်းကို နောက်အဆင့်တွင် ချိတ်ဆက်မည်။",
+            color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Text("AUDIO EXTRACTION", color = Color.White, fontWeight = FontWeight.Bold)
         Text(if (project.audioPath == null) "Video ထဲက Audio ကို AAC/M4A အဖြစ် ပြောင်းထုတ်ပါ။"
@@ -616,7 +636,9 @@ private suspend fun renderRecapMp4(
     context: Context,
     videoPath: String,
     narrationPath: String,
-    projectId: String
+    projectId: String,
+    zoomScale: Float,
+    flipHorizontal: Boolean
 ): String = suspendCancellableCoroutine { continuation ->
     val video = File(videoPath)
     val narration = File(narrationPath)
@@ -629,8 +651,14 @@ private suspend fun renderRecapMp4(
     val output = File(exportDir, "${safeId}_recap.mp4")
     if (output.exists()) output.delete()
     try {
+        val scaleX = if (flipHorizontal) -zoomScale else zoomScale
+        val videoEffect = ScaleAndRotateTransformation.Builder()
+            .setScale(scaleX, zoomScale)
+            .build()
         val videoItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(video)))
-            .setRemoveAudio(true).build()
+            .setRemoveAudio(true)
+            .setEffects(Effects(emptyList(), listOf(videoEffect)))
+            .build()
         val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(narration)))
             .setRemoveVideo(true).build()
         val videoSequence = EditedMediaItemSequence.Builder(listOf(videoItem)).build()
