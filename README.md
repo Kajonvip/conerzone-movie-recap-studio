@@ -17,7 +17,9 @@ Native Android-only movie-recap application built with Kotlin and Jetpack Compos
 
 - Manual export zoom (1.0x–1.6x) and horizontal flip.
 - ML Kit object detection samples video frames and reports persistent tracked objects.
-- The current auto-framing implementation uses a detected object's final reported center as a single, static crop center for the entire export. It is not continuous/dynamic camera tracking and does not guarantee that the selected object is the main character.
+- ML Kit tracking observations are smoothed into a camera path and applied to consecutive export segments, so framing can follow a persistent detected object through the video.
+- Analysis samples the full movie with a maximum of 240 frames; export also uses at most 240 segments and covers the full source duration.
+- Tracking is generic object tracking, not reliable character identity recognition or person re-identification. It may follow the wrong object or lose a subject when detector tracking IDs change.
 - The object-analysis report is advisory; verify the result with a real video on the target device.
 
 ## Important limitations
