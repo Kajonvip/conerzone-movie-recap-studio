@@ -118,7 +118,8 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var flipHorizontal by remember { mutableStateOf(false) }
     var autoCenterX by remember { mutableFloatStateOf(0.5f) }
-    var autoCenterY by remember { mutableFloatStateOf(0.5f) }\n    var autoCameraPath by remember { mutableStateOf<List<CameraCenter>>(emptyList()) }
+    var autoCenterY by remember { mutableFloatStateOf(0.5f) }
+    var autoCameraPath by remember { mutableStateOf<List<CameraCenter>>(emptyList()) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
