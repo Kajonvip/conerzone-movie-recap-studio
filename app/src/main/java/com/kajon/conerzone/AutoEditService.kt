@@ -1,6 +1,5 @@
 package com.kajon.conerzone
 
-import android.content.Context
 import android.media.MediaMetadataRetriever
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.objects.ObjectDetection
@@ -9,12 +8,17 @@ import com.google.android.gms.tasks.Tasks
 import java.io.File
 import java.util.Locale
 
-/** First visual-analysis stage. Tracking is analyzed; camera effects are not rendered yet. */
+data class TrackingAnalysisResult(
+    val report: String,
+    val selectedPath: List<CameraTrackingPoint>
+)
+
+/** Samples ML Kit object tracks and returns a path for the export camera planner. */
 object AutoEditService {
     fun analyzeCharacterTracking(
         videoPath: String,
         onProgress: (String) -> Unit
-    ): String {
+    ): TrackingAnalysisResult {
         val video = File(videoPath)
         require(video.exists()) { "Video ဖိုင်ကို ရှာမတွေ့ပါ။" }
         val retriever = MediaMetadataRetriever()
@@ -65,9 +69,15 @@ object AutoEditService {
             }
             val ranked = tracks.entries.filter { it.value.size >= 2 }
                 .sortedByDescending { it.value.size }.take(5)
-            if (ranked.isEmpty()) return "AI Tracking စစ်ဆေးပြီးပါပြီ။ ဆက်တိုက်တွေ့ရှိနိုင်တဲ့ object မတွေ့ပါ။\n" +
-                "မှတ်ချက် - ဒီအဆင့်က detection analysis သာဖြစ်ပြီး video ကို crop/zoom မပြောင်းရသေးပါ။"
-            return buildString {
+            if (ranked.isEmpty()) {
+                return TrackingAnalysisResult(
+                    "AI Tracking စစ်ဆေးပြီးပါပြီ။ ဆက်တိုက်တွေ့ရှိနိုင်တဲ့ object မတွေ့ပါ။\n" +
+                        "မှတ်ချက် - ဒီအဆင့်က detection analysis သာဖြစ်ပြီး video framing မပြောင်းရသေးပါ။",
+                    emptyList()
+                )
+            }
+            val selected = ranked.first().value.sortedBy { it.timeMs }
+            val report = buildString {
                 appendLine("AI CHARACTER TRACKING REPORT")
                 appendLine("စစ်ဆေးမှု: $sampleCount frames · 1 second interval")
                 ranked.forEachIndexed { index, entry ->
@@ -85,13 +95,19 @@ object AutoEditService {
                     appendLine("   နောက်ဆုံးတည်နေရာ: X ${String.format(Locale.US, "%.2f", last.centerX)}, Y ${String.format(Locale.US, "%.2f", last.centerY)}")
                     appendLine("   Framing hint: $hint")
                 }
-                append("မှတ်ချက်: Object detection သည် ဇာတ်ကောင်ဟု အတည်မပြုနိုင်ပါ။ ဤ report သည် tracking analysis သာဖြစ်ပြီး MP4 effect မပြောင်းရသေးပါ။")
+                append("AI camera path: ${selected.size} tracking points · smoothed during MP4 export.")
+                append("\nမှတ်ချက်: ML Kit object detection သည် ဇာတ်ကောင်ဟု အတည်မပြုနိုင်ပါ။")
             }
+            return TrackingAnalysisResult(
+                report,
+                selected.map { CameraTrackingPoint(it.timeMs, it.centerX, it.centerY) }
+            )
         } finally {
             detector.close()
             retriever.release()
         }
     }
+
     private data class Observation(
         val timeMs: Long, val centerX: Float, val centerY: Float,
         val area: Float, val label: String
