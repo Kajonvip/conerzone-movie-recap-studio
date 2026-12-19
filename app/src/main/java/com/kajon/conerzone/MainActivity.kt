@@ -113,6 +113,8 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
     var autoEditReport by remember { mutableStateOf<String?>(null) }
     var zoomScale by remember { mutableFloatStateOf(1.0f) }
     var flipHorizontal by remember { mutableStateOf(false) }
+    var autoCenterX by remember { mutableFloatStateOf(0.5f) }
+    var autoCenterY by remember { mutableFloatStateOf(0.5f) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { projects.addAll(withContext(Dispatchers.IO) { store.load() }) }
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); message = null } }
@@ -151,7 +153,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
         val current = selectedProject
         if (current != null) {
             ProjectDetailScreen(current, Modifier.padding(padding), busy, taskStatus, zoomScale, flipHorizontal,
-                { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
+                autoCenterX, autoCenterY, { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
                 if (!busy) scope.launch {
                     busy = true
                     try {
@@ -252,7 +254,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                     taskStatus = "Video နှင့် မြန်မာ Voice ကို MP4 အဖြစ် ပေါင်းနေသည်..."
                     try {
                         val output = withContext(Dispatchers.IO) {
-                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id, zoomScale, flipHorizontal)
+                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id, zoomScale, flipHorizontal, autoCenterX, autoCenterY)
                         }
                         val updated = current.copy(renderedPath = output)
                         withContext(Dispatchers.IO) { store.save(updated) }
@@ -276,7 +278,12 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                             }
                         }
                         autoEditReport = report
-                        message = "AI visual tracking analysis ပြီးပါပြီ။"
+                        Regex("နောက်ဆုံးတည်နေရာ: X ([0-9.]+), Y ([0-9.]+)")
+                            .find(report)?.let { match ->
+                                autoCenterX = match.groupValues[1].toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
+                                autoCenterY = match.groupValues[2].toFloatOrNull()?.coerceIn(0f, 1f) ?: 0.5f
+                            }
+                        message = "AI tracking ရလဒ်အရ Export framing ကို သတ်မှတ်ပြီးပါပြီ။"
                     } catch (e: Exception) {
                         message = e.message ?: "AI tracking analysis မအောင်မြင်ပါ။"
                     } finally { busy = false; taskStatus = "" }
@@ -350,7 +357,8 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
-    zoomScale: Float, flipHorizontal: Boolean, onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
+    zoomScale: Float, flipHorizontal: Boolean, autoCenterX: Float, autoCenterY: Float,
+    onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
     onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
     autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
@@ -381,7 +389,8 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
         }
         Spacer(Modifier.height(18.dp))
         Text("VIDEO EFFECTS", color = Color.White, fontWeight = FontWeight.Bold)
-        Text("Export လုပ်ချိန်တွင် Zoom နှင့် Flip effect ကို အသုံးပြုမည်။", color = Muted, fontSize = 12.sp)
+        Text("Export လုပ်ချိန်တွင် Zoom၊ Flip နှင့် AI Tracking မှရသော framing center ကို အသုံးပြုမည်။", color = Muted, fontSize = 12.sp)
+        Text("AI framing center: X " + String.format(Locale.US, "%.2f", autoCenterX) + " · Y " + String.format(Locale.US, "%.2f", autoCenterY), color = Muted, fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Zoom ${String.format(Locale.US, "%.2f", zoomScale)}x", color = Color.White, modifier = Modifier.weight(1f))
             TextButton(onClick = { onZoomChange(1.0f) }) { Text("Reset") }
@@ -641,7 +650,9 @@ private suspend fun renderRecapMp4(
     narrationPath: String,
     projectId: String,
     zoomScale: Float,
-    flipHorizontal: Boolean
+    flipHorizontal: Boolean,
+    autoCenterX: Float,
+    autoCenterY: Float
 ): String = suspendCancellableCoroutine { continuation ->
     val video = File(videoPath)
     val narration = File(narrationPath)
@@ -665,8 +676,15 @@ private suspend fun renderRecapMp4(
             retriever.release()
         }
         val cropEdge = (1f / zoomScale.coerceIn(1.0f, 1.6f)).coerceIn(0.625f, 1f)
+        val centerX = (autoCenterX.coerceIn(0f, 1f) * 2f) - 1f
+        val centerY = (autoCenterY.coerceIn(0f, 1f) * 2f) - 1f
+        val half = cropEdge
+        val left = (centerX - half).coerceIn(-1f, 1f - 2f * half)
+        val right = left + 2f * half
+        val bottom = (centerY - half).coerceIn(-1f, 1f - 2f * half)
+        val top = bottom + 2f * half
         val videoEffects = mutableListOf<androidx.media3.common.Effect>()
-        videoEffects.add(Crop(-cropEdge, cropEdge, -cropEdge, cropEdge))
+        videoEffects.add(Crop(left, right, bottom, top))
         if (flipHorizontal) {
             videoEffects.add(
                 ScaleAndRotateTransformation.Builder()
