@@ -96,6 +96,28 @@ object AiServices {
         return generateGeminiText(finalPrompt, apiKey, 8192)
     }
 
+    fun reviewRecapOriginality(script: String, apiKey: String, onProgress: (String) -> Unit = {}): String {
+        require(script.isNotBlank()) { "Recap Script မရှိသေးပါ။" }
+        onProgress("Gemini က Recap ရဲ့ originality နဲ့ editorial quality ကို စစ်ဆေးနေသည်...")
+        val prompt = """
+            You are an editorial reviewer for a movie-recap creator. Review the supplied Burmese voice-over script for originality and responsible, transformative commentary.
+            This is NOT a legal copyright determination and you cannot inspect the source movie or verify ownership.
+            Do not give advice about evading copyright filters, Content ID, platform detection, or disguising copied material.
+            Evaluate only what is visible in the script:
+            1. Does it add original explanation, context, critique, interpretation, or meaningful commentary beyond merely retelling events?
+            2. Does it appear to rely heavily on dialogue-like quotations or scene-by-scene substitution? Flag passages only when the text itself supports that concern.
+            3. Does it contain unsupported claims, invented details, or repetitive filler?
+            4. Give 3-5 concrete edits that would make the narration more independently authored and valuable to viewers.
+            Be cautious: do not claim that a script is copyright-safe or infringement-free. Distinguish observations from uncertainty.
+            Respond in clear Burmese with these headings: "အနှစ်ချုပ်", "သတိပြုရန်", "ပြင်ဆင်ရန် အကြံပြုချက်များ", "အရေးကြီးသော ကန့်သတ်ချက်".
+            Keep the review concise and actionable.
+
+            RECAP SCRIPT:
+            $script
+        """.trimIndent()
+        return generateGeminiText(prompt, apiKey, 2500)
+    }
+
     private fun splitTranscript(text: String, maxChars: Int): List<String> {
         val result = ArrayList<String>()
         var start = 0
