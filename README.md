@@ -10,6 +10,7 @@ Native Android-only movie-recap application built with Kotlin and Jetpack Compos
 4. Send transcript segments to Gemini 2.5 Flash and generate a chronological Burmese recap script.
 5. Generate Burmese narration using the device's installed Android Text-to-Speech engine. Long scripts are split into smaller utterances and their WAV audio data is combined into one WAV file.
 6. Generate an SRT subtitle file from the recap script.
+- When a transcript or recap is regenerated, dependent narration, subtitle, and rendered-video outputs are invalidated so an older result cannot be mistaken for the new script.
 7. Export an MP4 with the source audio removed and Burmese narration added, using Media3 Transformer.
 8. Save the exported MP4 to Movies/ConerZone and open Android's share chooser.
 
