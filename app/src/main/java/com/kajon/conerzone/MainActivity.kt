@@ -32,6 +32,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
@@ -64,7 +65,8 @@ data class MovieProject(
     val transcriptText: String? = null,
     val recapText: String? = null,
     val narrationPath: String? = null,
-    val subtitlePath: String? = null
+    val subtitlePath: String? = null,
+    val renderedPath: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -232,6 +234,27 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
                         message = e.message ?: "Voice / Subtitle ဖန်တီးမရပါ။"
                     } finally { busy = false; taskStatus = "" }
                 }
+            }, onExportMp4 = {
+                val narration = current.narrationPath?.let(::File)
+                if (narration == null || !narration.exists()) {
+                    message = "အရင်ဆုံး Burmese Voice ဖန်တီးပါ။"
+                } else if (!busy) scope.launch {
+                    busy = true
+                    taskStatus = "Video နှင့် မြန်မာ Voice ကို MP4 အဖြစ် ပေါင်းနေသည်..."
+                    try {
+                        val output = withContext(Dispatchers.IO) {
+                            renderRecapMp4(context, current.videoPath, narration.absolutePath, current.id)
+                        }
+                        val updated = current.copy(renderedPath = output)
+                        withContext(Dispatchers.IO) { store.save(updated) }
+                        val index = projects.indexOfFirst { it.id == updated.id }
+                        if (index >= 0) projects[index] = updated
+                        selectedProject = updated
+                        message = "MP4 ဖိုင် Export ပြီးပါပြီ။ SRT ကို သီးခြားဖိုင်အဖြစ် အသုံးပြုနိုင်ပါတယ်။"
+                    } catch (e: Exception) {
+                        message = e.message ?: "MP4 Export မအောင်မြင်ပါ။"
+                    } finally { busy = false; taskStatus = "" }
+                }
             })
         } else when (selectedTab) {
             "Settings" -> SettingsScreen(Modifier.padding(padding), vault)
@@ -302,7 +325,7 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
-    onGenerateVoiceSubtitle: () -> Unit) {
+    onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit) {
     Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
@@ -358,9 +381,10 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
                 listOfNotNull(
                     project.narrationPath?.let { "Voice: ${File(it).name}" },
                     project.subtitlePath?.let { "Subtitle: ${File(it).name}" }
-                ).joinToString(" · ").ifBlank {
-                    "ဖုန်းရဲ့ မြန်မာ TTS Engine ကိုသုံးပြီး WAV အသံဖိုင်နဲ့ ခန့်မှန်းချိန် SRT ဖိုင် ထုတ်ပါ။"
-                },
+                ).plus(listOfNotNull(project.renderedPath?.let { "MP4: ${File(it).name}" }))
+                    .joinToString(" · ").ifBlank {
+                        "ဖုန်းရဲ့ မြန်မာ TTS Engine ကိုသုံးပြီး WAV အသံဖိုင်နဲ့ ခန့်မှန်းချိန် SRT ဖိုင် ထုတ်ပါ။"
+                    },
                 color = Muted, fontSize = 12.sp
             )
             Spacer(Modifier.height(10.dp))
@@ -369,8 +393,14 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
                 colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
                 Text(if (project.narrationPath == null) "Generate Burmese Voice + SRT" else "Regenerate Voice + SRT")
             }
-            Text("မှတ်ချက် - ဖုန်းတွင် မြန်မာ TTS အသံမရှိပါက Voice မထုတ်နိုင်ပါ။ SRT အချိန်များသည် စာသားအရှည်အပေါ် ခန့်မှန်းထားခြင်းဖြစ်ပြီး အသံနှင့် အပြည့်အဝ Sync မဖြစ်နိုင်သေးပါ။",
+            Text("မှတ်ချက် - SRT အချိန်များသည် ခန့်မှန်းထားခြင်းဖြစ်ပြီး MP4 ထဲသို့ စာတန်းကို burn-in မလုပ်ရသေးပါ။ မူရင်း Video အသံကို ဖယ်ပြီး မြန်မာ Voice ကို ထည့်ထားသည်။",
                 color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = onExportMp4, enabled = !busy && project.narrationPath?.let { File(it).exists() } == true,
+                modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
+                Text(if (project.renderedPath == null) "Export Recap MP4" else "Regenerate Recap MP4")
+            }
         }
         if (busy && taskStatus.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -482,7 +512,8 @@ private class ProjectStore(context: Context) {
                 add(MovieProject(item.optString("id"), item.optString("name"), path, audio, item.optLong("createdAt"),
                 item.optString("transcriptText").takeIf { it.isNotBlank() }, item.optString("recapText").takeIf { it.isNotBlank() },
                 item.optString("narrationPath").takeIf { it.isNotBlank() && File(it).exists() },
-                item.optString("subtitlePath").takeIf { it.isNotBlank() && File(it).exists() }))
+                item.optString("subtitlePath").takeIf { it.isNotBlank() && File(it).exists() },
+                item.optString("renderedPath").takeIf { it.isNotBlank() && File(it).exists() }))
             }
         }.sortedByDescending { it.createdAt }
     }
@@ -494,6 +525,7 @@ private class ProjectStore(context: Context) {
             put("audioPath", p.audioPath ?: ""); put("createdAt", p.createdAt)
             put("transcriptText", p.transcriptText ?: ""); put("recapText", p.recapText ?: "")
             put("narrationPath", p.narrationPath ?: ""); put("subtitlePath", p.subtitlePath ?: "")
+            put("renderedPath", p.renderedPath ?: "")
         }) }
         prefs.edit().putString("items", array.toString()).apply()
     }
@@ -544,3 +576,50 @@ private suspend fun extractAudioAsAac(context: Context, videoPath: String): Stri
             if (continuation.isActive) continuation.resumeWithException(error)
         }
     }
+
+
+@androidx.media3.common.util.UnstableApi
+private suspend fun renderRecapMp4(
+    context: Context,
+    videoPath: String,
+    narrationPath: String,
+    projectId: String
+): String = suspendCancellableCoroutine { continuation ->
+    val video = File(videoPath)
+    val narration = File(narrationPath)
+    if (!video.exists() || !narration.exists()) {
+        continuation.resumeWithException(IllegalStateException("Video သို့မဟုတ် Voice ဖိုင်ကို ရှာမတွေ့ပါ။"))
+        return@suspendCancellableCoroutine
+    }
+    val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
+    val safeId = projectId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    val output = File(exportDir, "${safeId}_recap.mp4")
+    if (output.exists()) output.delete()
+    try {
+        val videoItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(video)))
+            .setRemoveAudio(true).build()
+        val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(narration)))
+            .setRemoveVideo(true).build()
+        val videoSequence = EditedMediaItemSequence.withVideoFrom(listOf(videoItem))
+        val audioSequence = EditedMediaItemSequence.withAudioFrom(listOf(voiceItem))
+        val composition = Composition.Builder(videoSequence, audioSequence).build()
+        val transformer = Transformer.Builder(context)
+            .addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    if (!continuation.isActive) return
+                    if (output.exists() && output.length() > 0L) continuation.resume(output.absolutePath)
+                    else continuation.resumeWithException(IllegalStateException("MP4 ဖိုင် မထုတ်နိုင်ပါ။"))
+                }
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    if (continuation.isActive) continuation.resumeWithException(
+                        IllegalStateException("MP4 Rendering မအောင်မြင်ပါ: ${exportException.message}", exportException)
+                    )
+                }
+            }).build()
+        transformer.start(composition, output.absolutePath)
+        continuation.invokeOnCancellation { transformer.cancel(); output.delete() }
+    } catch (error: Exception) {
+        output.delete()
+        if (continuation.isActive) continuation.resumeWithException(error)
+    }
+}
