@@ -409,8 +409,8 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
     zoomScale: Float, flipHorizontal: Boolean, autoCenterX: Float, autoCenterY: Float,
     trackingPointCount: Int, originalityReview: String?, onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
-    onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
-    onSaveShareMp4: () -> Unit, autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit, onReviewOriginality: () -> Unit) {
+    onReviewOriginality: () -> Unit, onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
+    onSaveShareMp4: () -> Unit, autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
     Column(modifier.fillMaxSize().background(Background).verticalScroll(rememberScrollState()).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
