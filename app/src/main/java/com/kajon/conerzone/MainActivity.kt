@@ -158,7 +158,7 @@ private fun ConerZoneApp(store: ProjectStore, vault: ApiKeyVault, importMovie: (
         val current = selectedProject
         if (current != null) {
             ProjectDetailScreen(current, Modifier.padding(padding), busy, taskStatus, zoomScale, flipHorizontal,
-                autoCenterX, autoCenterY, { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
+                autoCenterX, autoCenterY, autoCameraPath.size, { zoomScale = it }, { flipHorizontal = it }, { selectedProject = null }, {
                 if (!busy) scope.launch {
                     busy = true
                     try {
@@ -375,7 +375,7 @@ private fun ProjectRow(project: MovieProject, modifier: Modifier = Modifier) {
 @Composable
 private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy: Boolean, taskStatus: String,
     zoomScale: Float, flipHorizontal: Boolean, autoCenterX: Float, autoCenterY: Float,
-    onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
+    trackingPointCount: Int, onZoomChange: (Float) -> Unit, onFlipChange: (Boolean) -> Unit,
     onBack: () -> Unit, onExtract: () -> Unit, onTranscribe: () -> Unit, onGenerateRecap: () -> Unit,
     onGenerateVoiceSubtitle: () -> Unit, onExportMp4: () -> Unit,
     onSaveShareMp4: () -> Unit, autoEditReport: String?, onAnalyzeAutoEdit: () -> Unit) {
@@ -398,7 +398,7 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
         Button(onClick = onAnalyzeAutoEdit, enabled = !busy,
             modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent)) {
-            Text("Analyze Characters & Camera Tracking")
+            Text("Analyze Objects & Camera Tracking")
         }
         autoEditReport?.let { report ->
             Spacer(Modifier.height(10.dp))
@@ -417,7 +417,8 @@ private fun ProjectDetailScreen(project: MovieProject, modifier: Modifier, busy:
             Text("Horizontal Flip (Mirror)", color = Color.White, modifier = Modifier.weight(1f))
             Switch(checked = flipHorizontal, onCheckedChange = onFlipChange)
         }
-        Text("မှတ်ချက် - AI tracking ရဲ့ နောက်ဆုံးတွေ့ရှိတဲ့တည်နေရာကို static framing အဖြစ်သုံးထားသည်။ Video တစ်လျှောက် subject ကို အဆက်မပြတ်လိုက်ရွှေ့သော dynamic camera tracking မပါသေးပါ။",
+        Text(if (trackingPointCount > 1) "Dynamic camera path: $trackingPointCount tracking points · Export တစ်လျှောက် framing ကို အပိုင်းလိုက် ပြောင်းလဲမည်။"
+            else "Tracking point မလုံလောက်ပါက Export တွင် သတ်မှတ်ထားသော static framing ကို အသုံးပြုမည်။",
             color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(18.dp))
         Text("AUDIO EXTRACTION", color = Color.White, fontWeight = FontWeight.Bold)
@@ -742,9 +743,9 @@ private suspend fun renderRecapMp4(
             retriever.release()
         }
 
-        // Export short consecutive clips with a smoothed tracking center per clip.
-        // Keep the segment count bounded for predictable on-device memory usage.
-        val segmentMs = 1_000L
+        // Export the full source video in at most 240 consecutive clips.
+        // Longer movies use wider segments rather than silently truncating after 240 seconds.
+        val segmentMs = maxOf(1_000L, (durationMs + 239L) / 240L)
         val segmentCount = ((durationMs + segmentMs - 1L) / segmentMs).coerceAtMost(240L).toInt()
         val videoItems = (0 until segmentCount).map { index ->
             val startMs = index * segmentMs
