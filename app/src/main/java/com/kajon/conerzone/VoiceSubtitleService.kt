@@ -246,7 +246,7 @@ object VoiceSubtitleService {
         val dataBytes = littleEndianInt(40)
         require(byteRate > 0L && dataBytes > 0L) { "Voice WAV ရဲ့ ကြာချိန်ကို မတွက်ချက်နိုင်ပါ။" }
         val totalMs = (dataBytes * 1000L / byteRate).coerceAtLeast(1L)
-        val sentences = text.replace("\\r", "")
+        val sentences = text.replace("\r", "")
             .split(Regex("(?<=[။.!?])\\s*"))
             .flatMap { sentence ->
                 val clean = sentence.trim()
