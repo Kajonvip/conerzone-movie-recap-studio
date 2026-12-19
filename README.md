@@ -31,7 +31,7 @@ Native Android-only movie-recap application built with Kotlin and Jetpack Compos
 - AssemblyAI transcription and Gemini recap generation require the user's own API keys, network access, and provider quota.
 - Transcription uses the movie's audio track. Visual scene understanding and automatic scene selection are not implemented.
 - Burmese voice quality and availability depend on a Burmese voice installed in the phone's TTS engine. This is not the Nara ONNX offline voice model.
-- SRT timestamps are estimated from text length. They are not aligned to the generated speech's actual word timings.
+- When Burmese TTS succeeds, SRT cue timing is scaled to the generated WAV duration and distributed by sentence length; it is still approximate and is not word-level speech alignment. If TTS is unavailable, the app falls back to text-length estimates.
 - The generated SRT is a separate file; subtitles are not burned into the exported MP4.
 - Anti-copyright support must focus on originality, rights awareness, and transformative editing; no feature can guarantee copyright clearance or bypass platform detection.
 - Device playback, export quality, and share behavior still require real-device testing. A successful CI build alone does not verify runtime behavior.
