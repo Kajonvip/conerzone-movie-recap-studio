@@ -30,7 +30,7 @@ class SrtSubtitleOverlay(
         color = Color.WHITE
         textSize = 42f
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
+        textAlign = Paint.Align.LEFT
         isSubpixelText = true
     }
 
