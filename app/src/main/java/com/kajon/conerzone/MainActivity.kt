@@ -37,7 +37,10 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.Effects
+import androidx.media3.effect.Crop
+import androidx.media3.effect.Presentation
 import androidx.media3.effect.ScaleAndRotateTransformation
+import android.media.MediaMetadataRetriever
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
@@ -651,13 +654,30 @@ private suspend fun renderRecapMp4(
     val output = File(exportDir, "${safeId}_recap.mp4")
     if (output.exists()) output.delete()
     try {
-        val scaleX = if (flipHorizontal) -zoomScale else zoomScale
-        val videoEffect = ScaleAndRotateTransformation.Builder()
-            .setScale(scaleX, zoomScale)
-            .build()
+        // Crop the center of the source frame for a real visual zoom, then restore
+        // the original frame height so the export does not shrink to the crop dimensions.
+        val retriever = MediaMetadataRetriever()
+        val sourceHeight = try {
+            retriever.setDataSource(video.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull()?.coerceAtLeast(1) ?: 1080
+        } finally {
+            retriever.release()
+        }
+        val cropEdge = (1f / zoomScale.coerceIn(1.0f, 1.6f)).coerceIn(0.625f, 1f)
+        val videoEffects = mutableListOf<androidx.media3.common.Effect>()
+        videoEffects.add(Crop(-cropEdge, cropEdge, -cropEdge, cropEdge))
+        if (flipHorizontal) {
+            videoEffects.add(
+                ScaleAndRotateTransformation.Builder()
+                    .setScale(-1f, 1f)
+                    .build()
+            )
+        }
+        videoEffects.add(Presentation.createForHeight(sourceHeight))
         val videoItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(video)))
             .setRemoveAudio(true)
-            .setEffects(Effects(emptyList(), listOf(videoEffect)))
+            .setEffects(Effects(emptyList(), videoEffects))
             .build()
         val voiceItem = EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(narration)))
             .setRemoveVideo(true).build()
